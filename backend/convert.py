@@ -308,11 +308,12 @@ def convert(args) -> None:
     ffmpeg = args.ffmpeg
     ffprobe = args.ffprobe
     encoder = str(Path(args.encoder).resolve())
+    overwrite = bool(args.overwrite)
     if not source.is_file():
         raise ValueError("源文件不存在")
     if not Path(encoder).is_file():
         raise ValueError("插件内置的 JOC 编码器缺失")
-    if target.exists():
+    if target.exists() and not overwrite:
         raise FileExistsError("输出文件已存在")
 
     work_root = Path(args.temp_dir).resolve() if args.temp_dir else None
@@ -375,18 +376,22 @@ def convert(args) -> None:
             tag_count = package_tagged_mka(ffmpeg, ffprobe, source, temp_out, final_temp, work)
         progress(96, "finalizing", "正在写入目标文件")
         shutil.copyfile(final_temp, staged)
-        if target.exists():
+        if target.exists() and not overwrite:
             raise FileExistsError("输出文件在转换期间被创建")
+        replaced_existing = bool(overwrite and target.exists())
+        size = staged.stat().st_size
         os.replace(staged, target)
-        size = target.stat().st_size
-        progress(100, "done", "转换完成")
+        # Print the commit marker immediately after the atomic replace. Node
+        # prioritizes this marker over a cancel that races after replacement.
         result({
             "output": str(target), "bytes": size, "format": output_format,
+            "overwritten": replaced_existing,
             "metadata_tags": tag_count, "embedded_metadata": output_format == "mka",
             "duration_seconds": source_duration,
             "codec": "eac3", "profile": "Dolby Digital Plus + Dolby Atmos",
             "sample_rate": 48000, "objects": 12, "lfe": 1,
         })
+        progress(100, "done", "转换完成")
     finally:
         try:
             staged.unlink(missing_ok=True)
@@ -400,6 +405,7 @@ def main() -> int:
     ap.add_argument("--input", required=True)
     ap.add_argument("--output", required=True)
     ap.add_argument("--format", choices=["mka", "ec3"], default="mka")
+    ap.add_argument("--overwrite", action="store_true")
     ap.add_argument("--temp-dir")
     ap.add_argument("--ffmpeg", default="ffmpeg")
     ap.add_argument("--ffprobe", default="ffprobe")

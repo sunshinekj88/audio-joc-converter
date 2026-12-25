@@ -12,6 +12,7 @@ const BACKEND = path.join(PLUGIN_DIR, "backend", "convert.py");
 const PYDEPS = path.join(PLUGIN_DIR, "vendor", "pydeps");
 const API_BASE = "/api/audio-joc";
 const MAX_FILES = 100;
+const MAX_CONCURRENT = Math.max(1, typeof os.availableParallelism === "function" ? os.availableParallelism() : (os.cpus()?.length || 1));
 
 class ApiError extends Error {
   constructor(status, message) {
@@ -43,6 +44,8 @@ function publicJob(job) {
     id: job.id,
     status: job.status,
     format: job.outputFormat,
+    overwrite: job.overwrite,
+    concurrency: job.concurrency,
     outputDir: job.outputDir,
     total: job.items.length,
     completed: done,
@@ -65,6 +68,7 @@ function publicJob(job) {
       stage: item.stage,
       detail: item.detail,
       message: item.message || null,
+      overwritten: Boolean(item.overwritten),
       durationMs: item.startedAt && item.finishedAt ? item.finishedAt - item.startedAt : null,
     })),
   };
@@ -92,7 +96,7 @@ export function createAudioJocService(ctx, config = {}) {
   const jobs = new Map();
   let latestJob = null;
   let activeJob = null;
-  let activeChild = null;
+  const activeChildren = new Set();
   let dialogChild = null;
   let dialogOpen = false;
   let planning = false;
@@ -129,6 +133,10 @@ export function createAudioJocService(ctx, config = {}) {
     if (outputFormat !== "mka" && outputFormat !== "ec3") {
       throw new ApiError(400, "输出格式必须是 mka 或 ec3。");
     }
+    if (body.overwrite !== undefined && typeof body.overwrite !== "boolean") {
+      throw new ApiError(400, "覆盖选项格式无效。");
+    }
+    const overwrite = body.overwrite !== false;
     if (outputDir) {
       try {
         await mkdir(outputDir, { recursive: true });
@@ -161,7 +169,20 @@ export function createAudioJocService(ctx, config = {}) {
       for (let n = 0; n < 10000; n++) {
         const candidate = path.join(destDir, `${stem}${n ? ` (${n})` : ""}.${outputFormat}`);
         const key = process.platform === "win32" ? candidate.toLowerCase() : candidate;
-        if (!reserved.has(key) && !(await exists(candidate))) { target = candidate; reserved.add(key); break; }
+        // A selected source is immutable, even when overwrite is enabled. This
+        // also covers same-stem inputs such as Song.mp3 + Song.mka running in
+        // parallel, where one output name could otherwise target another input.
+        if (reserved.has(key) || seen.has(key)) continue;
+        if (await exists(candidate)) {
+          // Overwrite applies only to the normal unnumbered name. Once a name
+          // had to be numbered to avoid another input in this batch, keep the
+          // same never-overwrite behavior for that fallback name.
+          if (!overwrite || n > 0) continue;
+          let replaceable = false;
+          try { replaceable = (await stat(candidate)).isFile(); } catch {}
+          if (!replaceable) continue;
+        }
+        target = candidate; reserved.add(key); break;
       }
       if (!target) throw new ApiError(500, `无法为 ${path.basename(input)} 分配输出文件名。`);
       items.push({
@@ -171,7 +192,8 @@ export function createAudioJocService(ctx, config = {}) {
       });
     }
     return {
-      id: randomUUID(), status: "running", outputFormat, outputDir, createdAt: Date.now(),
+      id: randomUUID(), status: "running", outputFormat, overwrite, concurrency: Math.min(MAX_CONCURRENT, items.length),
+      outputDir, createdAt: Date.now(),
       startedAt: null, finishedAt: null, items, error: null,
     };
   }
@@ -213,8 +235,9 @@ export function createAudioJocService(ctx, config = {}) {
         "-u", BACKEND, "--input", item.input, "--output", item.output, "--format", job.outputFormat, "--temp-dir", tempDir,
         "--ffmpeg", ffmpeg, "--ffprobe", ffprobe, "--encoder", ENCODER,
       ];
+      if (job.overwrite) args.push("--overwrite");
       const child = spawn(python, args, { windowsHide: true, stdio: ["ignore", "pipe", "pipe"], env: pythonEnv() });
-      activeChild = child;
+      activeChildren.add(child);
       let stdoutBuf = "";
       let stderrBuf = "";
       let resultPayload = null;
@@ -223,7 +246,7 @@ export function createAudioJocService(ctx, config = {}) {
       const finish = (payload) => {
         if (settled) return;
         settled = true;
-        if (activeChild === child) activeChild = null;
+        activeChildren.delete(child);
         resolve(payload);
       };
       const consumeLines = (chunk) => {
@@ -256,10 +279,13 @@ export function createAudioJocService(ctx, config = {}) {
       });
       child.on("close", (code) => {
         if (stdoutBuf.trim()) consumeLines("\n");
-        if (job.cancelRequested) {
-          finish({ code: code ?? -1, cancelled: true, error: "已取消" });
-        } else if (code === 0) {
+        // A parsed result is the commit marker printed immediately after the
+        // atomic replace. If cancellation races after that point, report the
+        // committed file as done rather than falsely claiming it was canceled.
+        if (code === 0 && resultPayload) {
           finish({ code: 0, result: resultPayload });
+        } else if (job.cancelRequested) {
+          finish({ code: code ?? -1, cancelled: true, error: "已取消" });
         } else {
           const lastErr = stderrBuf.trim().split(/\r?\n/).filter(Boolean).slice(-1)[0];
           finish({ code: code ?? -1, error: errorMessage || lastErr || `转换后端退出码 ${code}` });
@@ -474,28 +500,43 @@ export function createAudioJocService(ctx, config = {}) {
     try {
       tempDir = await mkdtemp(path.join(os.tmpdir(), "dsh-audio-joc-"));
       job.startedAt = Date.now();
-      for (let i = 0; i < job.items.length; i++) {
-        const item = job.items[i];
-        if (job.cancelRequested) {
-          item.status = "cancelled"; item.stage = "cancelled"; item.detail = "已取消";
-          continue;
+      let nextIndex = 0;
+      const worker = async () => {
+        while (!job.cancelRequested) {
+          const index = nextIndex++;
+          if (index >= job.items.length) return;
+          const item = job.items[index];
+          if (item.status !== "queued") continue;
+          item.status = "running";
+          item.startedAt = Date.now();
+          item.stage = "preparing";
+          item.detail = "正在分析音乐文件";
+          item.progress = 2;
+          let outcome;
+          try {
+            outcome = await runBackend(job, item, tempDir);
+          } catch (error) {
+            outcome = { code: -1, error: error instanceof Error ? error.message : String(error) };
+          }
+          item.finishedAt = Date.now();
+          if (outcome.code === 0 && outcome.result) {
+            item.status = "done"; item.progress = 100; item.stage = "done"; item.detail = "转换完成"; item.message = null;
+            item.overwritten = Boolean(outcome.result?.overwritten);
+            if (outcome.result?.output) item.output = outcome.result.output;
+          } else if (outcome.cancelled || job.cancelRequested) {
+            item.status = "cancelled"; item.stage = "cancelled"; item.detail = "已取消"; item.message = null;
+          } else {
+            item.status = "error"; item.stage = "error";
+            item.message = outcome.error || "转换失败";
+            item.detail = "转换失败";
+          }
         }
-        item.status = "running";
-        item.startedAt = Date.now();
-        item.stage = "preparing";
-        item.detail = "正在分析音乐文件";
-        item.progress = 2;
-        const outcome = await runBackend(job, item, tempDir);
-        item.finishedAt = Date.now();
-        if (outcome.cancelled || job.cancelRequested) {
-          item.status = "cancelled"; item.stage = "cancelled"; item.detail = "已取消"; item.message = null;
-        } else if (outcome.code === 0) {
-          item.status = "done"; item.progress = 100; item.stage = "done"; item.detail = "转换完成"; item.message = null;
-          if (outcome.result?.output) item.output = outcome.result.output;
-        } else {
-          item.status = "error"; item.stage = "error";
-          item.message = outcome.error || "转换失败";
-          item.detail = "转换失败";
+      };
+      const workerCount = Math.max(1, Math.min(job.concurrency || 1, job.items.length));
+      await Promise.all(Array.from({ length: workerCount }, () => worker()));
+      if (job.cancelRequested) {
+        for (const item of job.items) {
+          if (item.status === "queued") { item.status = "cancelled"; item.stage = "cancelled"; item.detail = "已取消"; }
         }
       }
     } catch (error) {
@@ -508,11 +549,12 @@ export function createAudioJocService(ctx, config = {}) {
     } finally {
       if (tempDir) await cleanupRetry(tempDir);
       job.finishedAt = Date.now();
-      if (job.cancelRequested) job.status = "cancelled";
-      else if (job.items.every((x) => x.status === "done")) job.status = "completed";
+      if (job.items.every((x) => x.status === "done")) job.status = "completed";
+      else if (job.cancelRequested) job.status = "cancelled";
       else if (job.items.some((x) => x.status === "done")) job.status = "partial";
       else job.status = "failed";
-      if (activeChild) { try { activeChild.kill(); } catch {} activeChild = null; }
+      for (const child of Array.from(activeChildren)) { try { killTree(child); } catch {} }
+      activeChildren.clear();
       if (activeJob === job) activeJob = null;
     }
   }
@@ -523,7 +565,7 @@ export function createAudioJocService(ctx, config = {}) {
     for (const item of activeJob.items) {
       if (item.status === "queued") { item.status = "cancelled"; item.stage = "cancelled"; item.detail = "已取消"; }
     }
-    if (activeChild) killTree(activeChild);
+    for (const child of Array.from(activeChildren)) { try { killTree(child); } catch {} }
     return activeJob;
   }
 
@@ -585,7 +627,7 @@ export function createAudioJocService(ctx, config = {}) {
     try {
       if (route === `${API_BASE}/health`) {
         if (request.method !== "GET") return json({ error: "Method not allowed" }, 405);
-        return json({ ok: true, version: "1.2.0", api: API_BASE, maxFiles: MAX_FILES, maxDurationSeconds: 600 });
+        return json({ ok: true, version: "1.3.0", api: API_BASE, maxFiles: MAX_FILES, maxConcurrent: MAX_CONCURRENT, overwriteDefault: true, maxDurationSeconds: 600 });
       }
       if (route === `${API_BASE}/pick-files`) {
         if (request.method !== "POST") return json({ error: "Method not allowed" }, 405);
@@ -683,14 +725,14 @@ export function createAudioJocService(ctx, config = {}) {
   async function dispose() {
     disposed = true;
     if (activeJob) activeJob.cancelRequested = true;
-    if (activeChild) killTree(activeChild);
+    for (const child of Array.from(activeChildren)) { try { killTree(child); } catch {} }
     if (dialogChild) { try { dialogChild.kill(); } catch {} }
     for (const child of auxiliaryChildren) { try { killTree(child); } catch {} }
     auxiliaryChildren.clear();
     previewTokens.clear();
     previewByItem.clear();
     await releaseSystemPlaybackDirs();
-    activeChild = null;
+    activeChildren.clear();
     dialogChild = null;
   }
 

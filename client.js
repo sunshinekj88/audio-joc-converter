@@ -23,7 +23,7 @@ window.__ModuleLoader__.load({
       "count": "{n} selected",
       "remove": "Remove {name}",
       "step.output": "Output location and format",
-      "output.hint": "Leave empty to save each result beside its source file. Existing files are never overwritten; a numbered name is used instead.",
+      "output.hint": "Leave empty to save each result beside its source file. Use the overwrite option below to control files with the same name.",
       "output.placeholder": "Same folder as each source file",
       "chooseFolder": "Choose folder…",
       "choosingFolder": "Choosing…",
@@ -34,6 +34,9 @@ window.__ModuleLoader__.load({
       "format.mkaHint": "Matroska container with the E‑AC‑3 JOC stream. Preserves the source title, track number, artists, album, other tags and cover art.",
       "format.ec3": "EC3 (raw bitstream)",
       "format.ec3Hint": "Elementary E‑AC‑3 JOC stream only. Raw EC3 cannot embed tags or cover art, so metadata is not carried over.",
+      "overwrite.label": "Overwrite existing files with the same name",
+      "overwrite.hintOn": "On: an existing output is replaced only after the new conversion fully succeeds. Failure or cancellation keeps the original file intact.",
+      "overwrite.hintOff": "Off: existing files are kept and a numbered name is assigned automatically, such as Song (1).mka or Song (2).mka.",
       "step.run": "Start conversion",
       "convert": "Convert selected files",
       "starting": "Starting…",
@@ -54,8 +57,11 @@ window.__ModuleLoader__.load({
       "job.failCount": "{failed} failed",
       "job.cancelCount": "{n} cancelled",
       "job.current": "Working on {name}",
+      "job.currentMany": "Converting {n} files in parallel",
+      "job.concurrency": "up to {n} at once",
       "item.queued": "Waiting",
       "item.done": "Completed",
+      "item.overwritten": "Completed · overwritten",
       "item.error": "Failed",
       "item.cancelled": "Cancelled",
       "item.running": "Converting",
@@ -108,7 +114,7 @@ window.__ModuleLoader__.load({
       "count": "已选择 {n} 个文件",
       "remove": "移除 {name}",
       "step.output": "输出位置与格式",
-      "output.hint": "留空即保存到各源文件所在目录。不会覆盖已有文件，重名时自动使用编号后缀。",
+      "output.hint": "留空即保存到各源文件所在目录。是否覆盖同名文件由下方选项控制。",
       "output.placeholder": "默认：与各源文件相同目录",
       "chooseFolder": "选择文件夹…",
       "choosingFolder": "选择中…",
@@ -119,6 +125,9 @@ window.__ModuleLoader__.load({
       "format.mkaHint": "封装 E‑AC‑3 JOC 的 Matroska 容器。保留原曲标题、序号、艺术家、唱片集等标签及封面。",
       "format.ec3": "EC3（原始码流）",
       "format.ec3Hint": "仅原始 E‑AC‑3 JOC 码流。EC3 文件本身无法嵌入标签或封面，因此不会保留元数据。",
+      "overwrite.label": "覆盖同名文件",
+      "overwrite.hintOn": "开：仅在新转换完整成功后替换已有同名输出；失败或取消不会破坏原文件。",
+      "overwrite.hintOff": "关：保留已有文件并自动编号，例如“名称 (1).mka”“名称 (2).mka”。",
       "step.run": "开始转换",
       "convert": "转换所选文件",
       "starting": "正在启动…",
@@ -139,8 +148,11 @@ window.__ModuleLoader__.load({
       "job.failCount": "失败 {failed}",
       "job.cancelCount": "取消 {n}",
       "job.current": "正在处理 {name}",
+      "job.currentMany": "正在同时转换 {n} 个文件",
+      "job.concurrency": "同时最多 {n} 个",
       "item.queued": "等待中",
       "item.done": "已完成",
+      "item.overwritten": "已完成 · 已覆盖同名文件",
       "item.error": "失败",
       "item.cancelled": "已取消",
       "item.running": "转换中",
@@ -199,7 +211,7 @@ window.__ModuleLoader__.load({
 .ajc-btn { appearance: none; border: 1px solid var(--dsw-alias-border-l2); border-radius: 9px; min-height: 36px; padding: 7px 13px; background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-primary); font: inherit; font-weight: 550; display: inline-flex; align-items: center; justify-content: center; gap: 7px; cursor: pointer; transition: filter .14s, opacity .14s, transform .08s; }
 .ajc-btn:hover:not(:disabled) { filter: brightness(1.08); }
 .ajc-btn:active:not(:disabled) { transform: translateY(1px); }
-.ajc-btn:focus-visible, .ajc-link:focus-visible, .ajc-file-remove:focus-visible, .ajc-text-input:focus-visible, .ajc-side-action:focus-visible, .ajc-format-option:focus-visible, .ajc-format-option:focus-within { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 2px; }
+.ajc-btn:focus-visible, .ajc-link:focus-visible, .ajc-file-remove:focus-visible, .ajc-text-input:focus-visible, .ajc-side-action:focus-visible, .ajc-format-option:focus-visible, .ajc-format-option:focus-within, .ajc-overwrite:focus-within { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 2px; }
 .ajc-btn:disabled { opacity: .48; cursor: not-allowed; }
 .ajc-btn.primary { background: var(--dsw-alias-brand-primary); color: var(--dsw-alias-bg-base); border-color: transparent; }
 .ajc-btn.danger { color: var(--dsw-alias-state-error-primary); border-color: var(--dsw-alias-state-error-primary); }
@@ -237,6 +249,14 @@ window.__ModuleLoader__.load({
 .ajc-format-copy { min-width: 0; }
 .ajc-format-copy strong { display: block; font-size: 13px; font-weight: 650; }
 .ajc-format-copy span { display: block; margin-top: 2px; color: var(--dsw-alias-label-secondary); font-size: 12px; line-height: 1.45; }
+.ajc-overwrite { display: flex; align-items: flex-start; gap: 10px; margin: 14px 0 0 34px; padding: 10px 12px; border: 1px solid var(--dsw-alias-border-l2); border-radius: 11px; background: var(--dsw-alias-bg-base); color: var(--dsw-alias-label-primary); cursor: pointer; transition: border-color .14s, background-color .14s; }
+.ajc-overwrite:hover:not(.disabled) { background: var(--dsw-alias-bg-layer-2); }
+.ajc-overwrite.checked { border-color: var(--dsw-alias-brand-primary); background: var(--dsw-alias-bg-layer-2); }
+.ajc-overwrite.disabled { opacity: .55; cursor: not-allowed; }
+.ajc-overwrite input { flex: 0 0 auto; width: 17px; height: 17px; margin: 1px 0 0; accent-color: var(--dsw-alias-brand-primary); cursor: inherit; }
+.ajc-overwrite-copy { min-width: 0; }
+.ajc-overwrite-copy strong { display: block; font-size: 13px; font-weight: 650; }
+.ajc-overwrite-copy span { display: block; margin-top: 2px; color: var(--dsw-alias-label-secondary); font-size: 12px; line-height: 1.45; }
 .ajc-runbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px; padding-top: 2px; }
 .ajc-runbar-note { color: var(--dsw-alias-label-secondary); font-size: 13px; display: flex; align-items: center; gap: 8px; }
 .ajc-runbar-actions { display: flex; gap: 9px; align-items: center; }
@@ -292,7 +312,7 @@ window.__ModuleLoader__.load({
   .ajc-card { padding: 16px; border-radius: 14px; }
   .ajc-hero { align-items: flex-start; gap: 13px; }
   .ajc-hero-icon { width: 46px; height: 46px; border-radius: 13px; }
-  .ajc-hint, .ajc-output-hint, .ajc-format-section { margin-left: 0; }
+  .ajc-hint, .ajc-output-hint, .ajc-format-section, .ajc-overwrite { margin-left: 0; }
   .ajc-output-row { margin-left: 0; }
   .ajc-job-summary { margin-left: 0; }
   .ajc-runbar { align-items: stretch; }
@@ -389,7 +409,7 @@ window.__ModuleLoader__.load({
       let detail = t("stage." + (item.stage || item.status));
       let detailClass = "ajc-item-detail";
       if (item.status === "error") { detail = `${t("item.error")}：${item.message || t("stage.error")}`; detailClass += " error"; }
-      else if (item.status === "done") detail = t("item.done") + (item.durationMs ? ` · ${formatDuration(item.durationMs)}` : "");
+      else if (item.status === "done") detail = (item.overwritten ? t("item.overwritten") : t("item.done")) + (item.durationMs ? ` · ${formatDuration(item.durationMs)}` : "");
       else if (item.status === "cancelled") detail = t("item.cancelled");
       else if (item.status === "running") detail = `${detail} · ${Math.round(percent)}%`;
       else detail = t("item.queued");
@@ -455,6 +475,7 @@ window.__ModuleLoader__.load({
           h("span", { className: "ajc-badge queued" }, t("job.idle"))),
         h("p", { className: "ajc-job-empty" }, t("job.empty")));
       const active = job.items.find((x) => x.status === "running");
+      const activeCount = job.items.filter((x) => x.status === "running").length;
       const running = job.status === "running";
       const tone = job.status === "completed" ? "success" : job.status === "failed" ? "error" : job.status === "partial" || job.status === "cancelled" ? "warn" : "";
       return h("section", { className: "ajc-card job", "aria-label": t("job.title") },
@@ -465,10 +486,11 @@ window.__ModuleLoader__.load({
           h("span", null, t("job.overall", { settled: job.settled, total: job.total })),
           job.completed ? h("span", null, "· " + t("job.doneCount", { done: job.completed })) : null,
           job.failed ? h("span", null, "· " + t("job.failCount", { failed: job.failed })) : null,
-          job.cancelled ? h("span", null, "· " + t("job.cancelCount", { n: job.cancelled })) : null),
+          job.cancelled ? h("span", null, "· " + t("job.cancelCount", { n: job.cancelled })) : null,
+          job.concurrency ? h("span", null, "· " + t("job.concurrency", { n: job.concurrency })) : null),
         h("div", { className: "ajc-overall" },
           h("div", { className: "ajc-overall-head" },
-            h("strong", null, running && active ? t("job.current", { name: active.name }) : t("job.overall", { settled: job.settled, total: job.total })),
+            h("strong", null, running && activeCount > 1 ? t("job.currentMany", { n: activeCount }) : running && active ? t("job.current", { name: active.name }) : t("job.overall", { settled: job.settled, total: job.total })),
             h("span", { style: { fontVariantNumeric: "tabular-nums" } }, `${Math.round(job.overallProgress)}%`)),
           h("div", { className: "ajc-progress", role: "progressbar", "aria-label": t("job.progressLabel"), "aria-valuemin": 0, "aria-valuemax": 100, "aria-valuenow": Math.round(job.overallProgress) },
             h("div", { className: `ajc-progress-fill ${tone}`, style: { width: `${job.overallProgress}%` } }))),
@@ -480,6 +502,7 @@ window.__ModuleLoader__.load({
       const [files, setFiles] = useState([]);
       const [outputDir, setOutputDir] = useState("");
       const [outputFormat, setOutputFormat] = useState("mka");
+      const [overwrite, setOverwrite] = useState(true);
       const [job, setJob] = useState(null);
       const [picking, setPicking] = useState(false);
       const [pickingDir, setPickingDir] = useState(false);
@@ -506,6 +529,7 @@ window.__ModuleLoader__.load({
           if (!alive || !data || !data.job) return;
           setJob(data.job);
           if (data.job.format === "mka" || data.job.format === "ec3") setOutputFormat(data.job.format);
+          if (typeof data.job.overwrite === "boolean") setOverwrite(data.job.overwrite);
         }).catch(() => {});
         return () => { alive = false; };
       }, [ctx]);
@@ -670,11 +694,11 @@ window.__ModuleLoader__.load({
         stopPreview();
         setStarting(true);
         try {
-          const data = await request(ctx, "/jobs", { method: "POST", body: JSON.stringify({ inputs: files, outputDir: outputDir.trim() || null, outputFormat }) });
+          const data = await request(ctx, "/jobs", { method: "POST", body: JSON.stringify({ inputs: files, outputDir: outputDir.trim() || null, outputFormat, overwrite }) });
           if (data && data.job) setJob(data.job);
         } catch (e) { setError(t("notice.error.start", { message: e.message })); }
         finally { setStarting(false); }
-      }, [ctx, files, outputDir, outputFormat, locked, t, stopPreview]);
+      }, [ctx, files, outputDir, outputFormat, overwrite, locked, t, stopPreview]);
 
       const cancel = useCallback(async () => {
         if (!running) return;
@@ -743,7 +767,10 @@ window.__ModuleLoader__.load({
                     }),
                     h("span", { className: "ajc-radio-dot", "aria-hidden": true }),
                     h("span", { className: "ajc-format-copy" }, h("strong", null, t(titleKey)), h("span", null, t(hintKey))));
-                })))),
+                }))),
+            h("label", { className: `ajc-overwrite${overwrite ? " checked" : ""}${locked ? " disabled" : ""}` },
+              h("input", { type: "checkbox", checked: overwrite, disabled: locked, onChange: (e) => setOverwrite(e.target.checked) }),
+              h("span", { className: "ajc-overwrite-copy" }, h("strong", null, t("overwrite.label")), h("span", null, t(overwrite ? "overwrite.hintOn" : "overwrite.hintOff"))))),
           h("div", { className: "ajc-runbar" },
             h("div", { className: "ajc-runbar-note" }, h(Icon, { name: "wave", size: 20 }),
               files.length ? t("step.run") + ` · ${t("count", { n: files.length })}` : t("step.run")),
