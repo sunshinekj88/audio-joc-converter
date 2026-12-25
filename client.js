@@ -6,6 +6,11 @@ window.__ModuleLoader__.load({
     const { useState, useEffect, useRef, useCallback, useReducer } = React;
     const API = "/api/audio-joc";
     const PANEL_ID = "audio-joc";
+    const GENERATION_DEFAULTS = Object.freeze({
+      coreBitrateKbps: 768, gainDb: -7.5, pan: "hard71", jocSelect: "knapsack",
+      jocLambda: 0.001, emdfBudget: 511, surroundPhaseShift: false,
+    });
+    const CORE_BITRATES = [640, 768, 896];
 
     const EN = {
       "title": "Audio JOC converter",
@@ -38,9 +43,36 @@ window.__ModuleLoader__.load({
       "format.mkaHint": "Matroska with embedded tags and cover, but Windows’ built-in Explorer does not show #, contributing artists or album for MKA. Choose M4A to see those columns.",
       "format.ec3": "EC3 (raw bitstream)",
       "format.ec3Hint": "Elementary E‑AC‑3 JOC stream only. Raw EC3 cannot embed tags or cover art, so metadata is not carried over.",
+      "options.title": "Generation options",
+      "options.subtitle": "Every adjustable encoder setting is listed here. Each control shows its allowed values or range; the starting values are the current defaults.",
+      "options.defaultsInUse": "Defaults in use",
+      "options.modified": "{n} changed",
+      "options.reset": "Restore defaults",
+      "options.defaultLabel": "Default: {value}",
+      "options.on": "On",
+      "options.off": "Off",
+      "options.coreBitrate": "Core bitrate",
+      "options.coreBitrateHint": "Allowed values: 640, 768 or 896 kbps.",
+      "options.gain": "Master gain",
+      "options.gainHint": "Range: -12.0 to 0.0 dB, step 0.5 dB.",
+      "options.pan": "Downmix panning law",
+      "options.panHint": "Allowed values: hard71, hard51 or vbap. Downmix and JOC analysis use the same law.",
+      "options.pan.hard71": "hard71 · 7.1 nearest-speaker",
+      "options.pan.hard51": "hard51 · 5.1 nearest-speaker",
+      "options.pan.vbap": "vbap · Vector-based panning",
+      "options.jocSelect": "JOC fallback strategy",
+      "options.jocSelectHint": "Allowed values: knapsack or greedy.",
+      "options.jocSelect.knapsack": "knapsack · Huffman-aware search",
+      "options.jocSelect.greedy": "greedy · fast local choice",
+      "options.jocLambda": "JOC rate–distortion λ",
+      "options.jocLambdaHint": "Range: 0 to 0.1, step 0.0001. Zero disables refinement.",
+      "options.emdfBudget": "EMDF metadata budget",
+      "options.emdfBudgetHint": "Range: 64 to 511 bytes, integer. 511 is the hard limit.",
+      "options.surroundPhaseShift": "Surround +90° phase shift",
+      "options.surroundPhaseShiftHint": "Values: off or on. Default off; applied to both downmix and JOC analysis.",
       "overwrite.label": "Overwrite existing files with the same name",
-      "overwrite.hintOn": "On: an existing output is replaced only after the new conversion fully succeeds. Failure or cancellation keeps the original file intact.",
-      "overwrite.hintOff": "Off: existing files are kept and a numbered name is assigned automatically, such as Song (1).m4a or Song (2).m4a.",
+      "overwrite.hintOn": "Default on. An existing output is replaced only after the new conversion fully succeeds. Failure or cancellation keeps the original file intact.",
+      "overwrite.hintOff": "Default on. Off: existing files are kept and a numbered name is assigned automatically, such as Song (1).m4a or Song (2).m4a.",
       "step.run": "Start conversion",
       "convert": "Convert selected files",
       "starting": "Starting…",
@@ -138,9 +170,36 @@ window.__ModuleLoader__.load({
       "format.mkaHint": "Matroska 容器，文件内已嵌入标签和封面，但 Windows 资源管理器内置不显示 MKA 的 #、参与创作的艺术家和唱片集；要直接查看这些列请选 M4A。",
       "format.ec3": "EC3（原始码流）",
       "format.ec3Hint": "仅原始 E‑AC‑3 JOC 码流。EC3 文件本身无法嵌入标签或封面，因此不会保留元数据。",
+      "options.title": "生成选项",
+      "options.subtitle": "这里列出所有可调的编码设置；每项显示允许值或范围，初始值即当前默认值。",
+      "options.defaultsInUse": "使用默认值",
+      "options.modified": "已修改 {n} 项",
+      "options.reset": "恢复默认值",
+      "options.defaultLabel": "默认：{value}",
+      "options.on": "开启",
+      "options.off": "关闭",
+      "options.coreBitrate": "核心码率",
+      "options.coreBitrateHint": "可选值：640 / 768 / 896 kbps。",
+      "options.gain": "母带增益",
+      "options.gainHint": "范围：-12.0 至 0.0 dB，步进 0.5 dB。",
+      "options.pan": "下混声像规律",
+      "options.panHint": "可选值：hard71 / hard51 / vbap；下混与 JOC 分析使用同一规律。",
+      "options.pan.hard71": "hard71 · 7.1 最近扬声器",
+      "options.pan.hard51": "hard51 · 5.1 最近扬声器",
+      "options.pan.vbap": "vbap · 矢量幅度声像",
+      "options.jocSelect": "JOC 回退选择策略",
+      "options.jocSelectHint": "可选值：knapsack / greedy。",
+      "options.jocSelect.knapsack": "knapsack · 霍夫曼感知的率失真搜索",
+      "options.jocSelect.greedy": "greedy · 逐对象快速贪心",
+      "options.jocLambda": "JOC 率失真权重 λ",
+      "options.jocLambdaHint": "范围：0 至 0.1，步进 0.0001；0 表示关闭率失真迭代优化。",
+      "options.emdfBudget": "EMDF 元数据预算",
+      "options.emdfBudgetHint": "范围：64 至 511 字节的整数；511 是硬上限。",
+      "options.surroundPhaseShift": "环绕声道 +90° 相位偏移",
+      "options.surroundPhaseShiftHint": "可选：关闭 / 开启。默认关闭；同时应用于下混与 JOC 分析。",
       "overwrite.label": "覆盖同名文件",
-      "overwrite.hintOn": "开：仅在新转换完整成功后替换已有同名输出；失败或取消不会破坏原文件。",
-      "overwrite.hintOff": "关：保留已有文件并自动编号，例如“名称 (1).m4a”“名称 (2).m4a”。",
+      "overwrite.hintOn": "默认开启。开：仅在新转换完整成功后替换已有同名输出；失败或取消不会破坏原文件。",
+      "overwrite.hintOff": "默认开启。关：保留已有文件并自动编号，例如“名称 (1).m4a”“名称 (2).m4a”。",
       "step.run": "开始转换",
       "convert": "转换所选文件",
       "starting": "正在启动…",
@@ -233,7 +292,7 @@ window.__ModuleLoader__.load({
 .ajc-btn { appearance: none; border: 1px solid var(--dsw-alias-border-l2); border-radius: 9px; min-height: 36px; padding: 7px 13px; background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-primary); font: inherit; font-weight: 550; display: inline-flex; align-items: center; justify-content: center; gap: 7px; cursor: pointer; transition: filter .14s, opacity .14s, transform .08s; }
 .ajc-btn:hover:not(:disabled) { filter: brightness(1.08); }
 .ajc-btn:active:not(:disabled) { transform: translateY(1px); }
-.ajc-btn:focus-visible, .ajc-link:focus-visible, .ajc-file-remove:focus-visible, .ajc-text-input:focus-visible, .ajc-side-action:focus-visible, .ajc-format-option:focus-visible, .ajc-format-option:focus-within, .ajc-overwrite:focus-within { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 2px; }
+.ajc-btn:focus-visible, .ajc-link:focus-visible, .ajc-file-remove:focus-visible, .ajc-text-input:focus-visible, .ajc-side-action:focus-visible, .ajc-format-option:focus-visible, .ajc-format-option:focus-within, .ajc-overwrite:focus-within, .ajc-gen-select:focus-visible, .ajc-gen-range:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 2px; }
 .ajc-btn:disabled { opacity: .48; cursor: not-allowed; }
 .ajc-btn.primary { background: var(--dsw-alias-brand-primary); color: var(--dsw-alias-bg-base); border-color: transparent; }
 .ajc-btn.danger { color: var(--dsw-alias-state-error-primary); border-color: var(--dsw-alias-state-error-primary); }
@@ -257,6 +316,25 @@ window.__ModuleLoader__.load({
 .ajc-text-input::placeholder { color: var(--dsw-alias-label-secondary); opacity: .85; }
 .ajc-text-input:disabled { opacity: .55; }
 .ajc-output-hint { margin: 9px 0 0 34px; color: var(--dsw-alias-label-secondary); font-size: 12.5px; }
+.ajc-gen-options { margin: 16px 0 0 34px; padding: 14px 14px 12px; border: 1px solid var(--dsw-alias-border-l2); border-radius: 12px; background: var(--dsw-alias-bg-base); }
+.ajc-gen-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 10px; margin-bottom: 12px; }
+.ajc-gen-title { display: block; margin: 0; font-size: 13px; font-weight: 650; color: var(--dsw-alias-label-primary); }
+.ajc-gen-sub { display: block; margin-top: 3px; max-width: 640px; color: var(--dsw-alias-label-secondary); font-size: 12px; line-height: 1.45; }
+.ajc-gen-head-actions { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+.ajc-gen-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(205px, 1fr)); gap: 12px 14px; }
+.ajc-gen-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.ajc-gen-label-row { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.ajc-gen-label { color: var(--dsw-alias-label-primary); font-size: 12.5px; font-weight: 600; }
+.ajc-gen-default { color: var(--dsw-alias-label-secondary); font-size: 11px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.ajc-gen-select { width: 100%; height: 34px; padding: 0 8px; border-radius: 8px; border: 1px solid var(--dsw-alias-border-l2); background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-primary); font: inherit; font-size: 12.5px; cursor: pointer; }
+.ajc-gen-select:disabled { opacity: .55; cursor: not-allowed; }
+.ajc-gen-range-row { display: flex; align-items: center; gap: 9px; height: 34px; }
+.ajc-gen-range { flex: 1; min-width: 0; margin: 0; accent-color: var(--dsw-alias-brand-primary); cursor: pointer; }
+.ajc-gen-range:disabled { opacity: .55; cursor: not-allowed; }
+.ajc-gen-value { min-width: 72px; text-align: right; color: var(--dsw-alias-label-primary); font-size: 12.5px; font-weight: 650; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ajc-gen-hint { color: var(--dsw-alias-label-secondary); font-size: 11.5px; line-height: 1.45; }
+.ajc-gen-toggles { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 10px; margin-top: 13px; }
+.ajc-gen-options .ajc-overwrite { margin: 0; }
 .ajc-format-section { margin: 16px 0 0 34px; }
 .ajc-field-label { display: block; margin: 0 0 7px; font-size: 13px; font-weight: 600; color: var(--dsw-alias-label-primary); }
 .ajc-format-options { display: flex; flex-wrap: wrap; gap: 10px; }
@@ -335,7 +413,7 @@ window.__ModuleLoader__.load({
   .ajc-card { padding: 16px; border-radius: 14px; }
   .ajc-hero { align-items: flex-start; gap: 13px; }
   .ajc-hero-icon { width: 46px; height: 46px; border-radius: 13px; }
-  .ajc-hint, .ajc-output-hint, .ajc-format-section, .ajc-overwrite { margin-left: 0; }
+  .ajc-hint, .ajc-output-hint, .ajc-format-section, .ajc-overwrite, .ajc-gen-options { margin-left: 0; }
   .ajc-output-row { margin-left: 0; }
   .ajc-job-summary { margin-left: 0; }
   .ajc-runbar { align-items: stretch; }
@@ -404,6 +482,10 @@ window.__ModuleLoader__.load({
     function formatSize(bytes) {
       if (!Number.isFinite(bytes)) return "";
       return (bytes / 1048576).toFixed(bytes >= 10485760 ? 0 : 1);
+    }
+
+    function formatLambdaValue(value) {
+      return Number(value).toFixed(4).replace(/0+$/, "").replace(/\.$/, "") || "0";
     }
 
     function formatDuration(ms) {
@@ -527,6 +609,7 @@ window.__ModuleLoader__.load({
       const [outputDir, setOutputDir] = useState("");
       const [outputFormat, setOutputFormat] = useState("m4a");
       const [overwrite, setOverwrite] = useState(true);
+      const [generationOptions, setGenerationOptions] = useState(() => ({ ...GENERATION_DEFAULTS }));
       const [job, setJob] = useState(null);
       const [picking, setPicking] = useState(false);
       const [pickingFolder, setPickingFolder] = useState(false);
@@ -556,6 +639,7 @@ window.__ModuleLoader__.load({
           setJob(data.job);
           if (["m4a", "mka", "ec3"].includes(data.job.format)) setOutputFormat(data.job.format);
           if (typeof data.job.overwrite === "boolean") setOverwrite(data.job.overwrite);
+          if (data.job.options && typeof data.job.options === "object") setGenerationOptions({ ...GENERATION_DEFAULTS, ...data.job.options });
         }).catch(() => {});
         return () => { alive = false; };
       }, [ctx]);
@@ -751,11 +835,11 @@ window.__ModuleLoader__.load({
         stopPreview();
         setStarting(true);
         try {
-          const data = await request(ctx, "/jobs", { method: "POST", body: JSON.stringify({ inputs: files, outputDir: outputDir.trim() || null, outputFormat, overwrite }) });
+          const data = await request(ctx, "/jobs", { method: "POST", body: JSON.stringify({ inputs: files, outputDir: outputDir.trim() || null, outputFormat, overwrite, options: generationOptions }) });
           if (data && data.job) setJob(data.job);
         } catch (e) { setError(t("notice.error.start", { message: e.message })); }
         finally { setStarting(false); }
-      }, [ctx, files, outputDir, outputFormat, overwrite, locked, t, stopPreview]);
+      }, [ctx, files, outputDir, outputFormat, overwrite, generationOptions, locked, t, stopPreview]);
 
       const cancel = useCallback(async () => {
         if (!running) return;
@@ -767,6 +851,26 @@ window.__ModuleLoader__.load({
         } catch (e) { setError(t("notice.error.cancel", { message: e.message })); }
         finally { setCancelling(false); }
       }, [ctx, running, t]);
+
+      const changedOptionCount = Object.keys(GENERATION_DEFAULTS).filter((key) => String(generationOptions[key]) !== String(GENERATION_DEFAULTS[key])).length + (overwrite !== true ? 1 : 0);
+      const updateOption = (patch) => setGenerationOptions((previous) => ({ ...previous, ...patch }));
+      const optionBadge = (value) => t("options.defaultLabel", { value });
+      const selectField = (id, labelKey, hintKey, value, choices, onValue, defaultText) => h("div", { className: "ajc-gen-field", key: id },
+        h("div", { className: "ajc-gen-label-row" },
+          h("label", { htmlFor: id, className: "ajc-gen-label" }, t(labelKey)),
+          h("span", { id: `${id}-default`, className: "ajc-gen-default" }, optionBadge(defaultText))),
+        h("select", { id, className: "ajc-gen-select", value: String(value), disabled: locked, "aria-describedby": `${id}-default ${id}-hint`, onChange: (e) => onValue(e.target.value) },
+          choices.map(([optionValue, optionLabel]) => h("option", { key: optionValue, value: optionValue }, optionLabel))),
+        h("span", { id: `${id}-hint`, className: "ajc-gen-hint" }, t(hintKey)));
+      const rangeField = (id, labelKey, hintKey, value, min, max, step, onValue, displayText, defaultText) => h("div", { className: "ajc-gen-field", key: id },
+        h("div", { className: "ajc-gen-label-row" },
+          h("label", { htmlFor: id, className: "ajc-gen-label" }, t(labelKey)),
+          h("span", { id: `${id}-default`, className: "ajc-gen-default" }, optionBadge(defaultText))),
+        h("div", { className: "ajc-gen-range-row" },
+          h("input", { id, className: "ajc-gen-range", type: "range", min, max, step, value, disabled: locked,
+            "aria-describedby": `${id}-default ${id}-hint`, "aria-valuetext": displayText, onChange: (e) => onValue(Number(e.target.value)) }),
+          h("output", { htmlFor: id, className: "ajc-gen-value" }, displayText)),
+        h("span", { id: `${id}-hint`, className: "ajc-gen-hint" }, t(hintKey)));
 
       const playbackApi = {
         previewKey, previewPlaying, previewLoadingKey, previewError, revealLoadingKey, revealError, externalLoadingKey, externalError,
@@ -815,6 +919,37 @@ window.__ModuleLoader__.load({
               h("button", { type: "button", className: "ajc-btn", onClick: chooseFolder, disabled: locked || pickingDir || pickingFolder, "aria-busy": pickingDir },
                 h(Icon, { name: pickingDir ? "spinner" : "folder", size: 17, className: pickingDir ? "ajc-spin" : "" }), pickingDir ? t("choosingFolder") : t("chooseFolder")),
               outputDir ? h("button", { type: "button", className: "ajc-btn ghost small", onClick: () => setOutputDir(""), disabled: locked }, t("useSource")) : null),
+            h("div", { className: "ajc-gen-options", role: "group", "aria-labelledby": "ajc-gen-title" },
+              h("div", { className: "ajc-gen-head" },
+                h("div", null,
+                  h("span", { className: "ajc-gen-title", id: "ajc-gen-title" }, t("options.title")),
+                  h("span", { className: "ajc-gen-sub" }, t("options.subtitle"))),
+                h("div", { className: "ajc-gen-head-actions" },
+                  h("span", { className: `ajc-badge ${changedOptionCount ? "partial" : "completed"}` }, changedOptionCount ? t("options.modified", { n: changedOptionCount }) : t("options.defaultsInUse")),
+                  changedOptionCount ? h("button", { type: "button", className: "ajc-btn ghost small", disabled: locked, onClick: () => { setGenerationOptions({ ...GENERATION_DEFAULTS }); setOverwrite(true); } }, t("options.reset")) : null)),
+              h("div", { className: "ajc-gen-grid" },
+                selectField("ajc-opt-bitrate", "options.coreBitrate", "options.coreBitrateHint", generationOptions.coreBitrateKbps,
+                  CORE_BITRATES.map((rate) => [String(rate), `${rate} kbps`]),
+                  (value) => updateOption({ coreBitrateKbps: Number(value) }), `${GENERATION_DEFAULTS.coreBitrateKbps} kbps`),
+                rangeField("ajc-opt-gain", "options.gain", "options.gainHint", generationOptions.gainDb, -12, 0, 0.5,
+                  (value) => updateOption({ gainDb: value }), `${Number(generationOptions.gainDb).toFixed(1)} dB`, `${GENERATION_DEFAULTS.gainDb.toFixed(1)} dB`),
+                selectField("ajc-opt-pan", "options.pan", "options.panHint", generationOptions.pan,
+                  [["hard71", t("options.pan.hard71")], ["hard51", t("options.pan.hard51")], ["vbap", t("options.pan.vbap")]],
+                  (value) => updateOption({ pan: value }), GENERATION_DEFAULTS.pan),
+                selectField("ajc-opt-joc-select", "options.jocSelect", "options.jocSelectHint", generationOptions.jocSelect,
+                  [["knapsack", t("options.jocSelect.knapsack")], ["greedy", t("options.jocSelect.greedy")]],
+                  (value) => updateOption({ jocSelect: value }), GENERATION_DEFAULTS.jocSelect),
+                rangeField("ajc-opt-joc-lambda", "options.jocLambda", "options.jocLambdaHint", generationOptions.jocLambda, 0, 0.1, 0.0001,
+                  (value) => updateOption({ jocLambda: value }), formatLambdaValue(generationOptions.jocLambda), formatLambdaValue(GENERATION_DEFAULTS.jocLambda)),
+                rangeField("ajc-opt-emdf-budget", "options.emdfBudget", "options.emdfBudgetHint", generationOptions.emdfBudget, 64, 511, 1,
+                  (value) => updateOption({ emdfBudget: value }), `${generationOptions.emdfBudget} B`, `${GENERATION_DEFAULTS.emdfBudget} B`)),
+              h("div", { className: "ajc-gen-toggles" },
+                h("label", { className: `ajc-overwrite${overwrite ? " checked" : ""}${locked ? " disabled" : ""}` },
+                  h("input", { type: "checkbox", checked: overwrite, disabled: locked, onChange: (e) => setOverwrite(e.target.checked) }),
+                  h("span", { className: "ajc-overwrite-copy" }, h("strong", null, t("overwrite.label")), h("span", null, t(overwrite ? "overwrite.hintOn" : "overwrite.hintOff")))),
+                h("label", { className: `ajc-overwrite${generationOptions.surroundPhaseShift ? " checked" : ""}${locked ? " disabled" : ""}` },
+                  h("input", { type: "checkbox", checked: generationOptions.surroundPhaseShift, disabled: locked, onChange: (e) => updateOption({ surroundPhaseShift: e.target.checked }) }),
+                  h("span", { className: "ajc-overwrite-copy" }, h("strong", null, t("options.surroundPhaseShift")), h("span", null, t("options.surroundPhaseShiftHint")))))),
             h("div", { className: "ajc-format-section" },
               h("span", { className: "ajc-field-label", id: "ajc-format-label" }, t("format.label")),
               h("div", { className: "ajc-format-options", role: "radiogroup", "aria-labelledby": "ajc-format-label" },
@@ -828,10 +963,7 @@ window.__ModuleLoader__.load({
                     }),
                     h("span", { className: "ajc-radio-dot", "aria-hidden": true }),
                     h("span", { className: "ajc-format-copy" }, h("strong", null, t(titleKey)), h("span", null, t(hintKey))));
-                }))),
-            h("label", { className: `ajc-overwrite${overwrite ? " checked" : ""}${locked ? " disabled" : ""}` },
-              h("input", { type: "checkbox", checked: overwrite, disabled: locked, onChange: (e) => setOverwrite(e.target.checked) }),
-              h("span", { className: "ajc-overwrite-copy" }, h("strong", null, t("overwrite.label")), h("span", null, t(overwrite ? "overwrite.hintOn" : "overwrite.hintOff"))))),
+                })))),
           h("div", { className: "ajc-runbar" },
             h("div", { className: "ajc-runbar-note" }, h(Icon, { name: "wave", size: 20 }),
               files.length ? t("step.run") + ` · ${t("count", { n: files.length })}` : t("step.run")),

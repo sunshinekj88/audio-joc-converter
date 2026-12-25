@@ -206,18 +206,23 @@ def write_caf(path: Path, stems: list[np.ndarray]) -> None:
             f.write(pcm.view(np.uint8).reshape(-1, 4)[:, 1:].tobytes())
 
 
-def inject_objects(ffmpeg: str, encoder: str, core: Path, manifest: Path, out: Path) -> str:
+def inject_objects(
+    ffmpeg: str, encoder: str, core: Path, manifest: Path, out: Path, *,
+    pan: str, joc_select: str, joc_lambda: float, emdf_budget: int, surround_phase_shift: bool,
+) -> str:
     dec = subprocess.Popen(
         [ffmpeg, "-v", "error", "-drc_scale", "0", "-i", str(core),
          "-f", "f32le", "-ac", "6", "-ar", "48000", "pipe:1"],
         stdout=subprocess.PIPE, stderr=subprocess.PIPE,
     )
-    enc = subprocess.Popen(
-        [encoder, "atmos", str(core), str(manifest), "--out", str(out),
-         "--pan", "hard71", "--core-pcm", "-", "--core-delay", "256",
-         "--joc-lambda", "0.001", "--joc-select", "knapsack", "--emdf-budget", "511"],
-        stdin=dec.stdout, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-    )
+    enc_cmd = [
+        encoder, "atmos", str(core), str(manifest), "--out", str(out),
+        "--pan", pan, "--core-pcm", "-", "--core-delay", "256",
+        "--joc-lambda", str(joc_lambda), "--joc-select", joc_select, "--emdf-budget", str(emdf_budget),
+    ]
+    if surround_phase_shift:
+        enc_cmd.append("--surround-phase-shift")
+    enc = subprocess.Popen(enc_cmd, stdin=dec.stdout, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     dec.stdout.close()
     enc_stdout, _ = enc.communicate()
     dec_err = dec.stderr.read()
@@ -361,6 +366,14 @@ def convert(args) -> None:
     output_format = str(args.format).lower()
     if output_format not in {"m4a", "mka", "ec3"}:
         raise ValueError("输出格式必须是 m4a、mka 或 ec3")
+    if args.core_bitrate not in {640, 768, 896}:
+        raise ValueError("核心码率必须为 640、768 或 896 kbps")
+    if not (-12.0 <= args.gain_db <= 0.0):
+        raise ValueError("母带增益必须在 -12 dB 到 0 dB 之间")
+    if not (0.0 <= args.joc_lambda <= 0.1):
+        raise ValueError("JOC λ 必须在 0 到 0.1 之间")
+    if not (64 <= args.emdf_budget <= 511):
+        raise ValueError("EMDF 预算必须在 64 到 511 字节之间")
     ffmpeg = args.ffmpeg
     ffprobe = args.ffprobe
     encoder = str(Path(args.encoder).resolve())
@@ -388,8 +401,8 @@ def convert(args) -> None:
         progress(10, "mastering", "正在分离主旋律、后方环境、高位侧与天空层")
         stems, positions = build_stems(x)
         source_duration = len(x) / SR
-        # Unified −7.5 dB headroom, identical to the reference master pipeline.
-        gain = 10.0 ** (-7.5 / 20.0)
+        # Adjustable master headroom, applied before the 13-channel master is written.
+        gain = 10.0 ** (args.gain_db / 20.0)
         scaled = [np.asarray(s * gain, dtype=np.float32) for s in stems]
         master_dir = work / "master"
         master_dir.mkdir()
@@ -400,16 +413,23 @@ def convert(args) -> None:
 
         progress(42, "rendering_core", "正在渲染 5.1 核心")
         pre_wav = work / "core_pre.wav"
-        p = run([encoder, "downmix", str(manifest), "--out", str(pre_wav), "--pan", "hard71", "--gain-db", "0"])
+        downmix_cmd = [encoder, "downmix", str(manifest), "--out", str(pre_wav), "--pan", args.pan, "--gain-db", "0"]
+        if args.surround_phase_shift:
+            downmix_cmd.append("--surround-phase-shift")
+        p = run(downmix_cmd)
         core = work / "core.eac3"
-        progress(54, "encoding_core", "正在编码 768 kbps E-AC-3 核心")
+        progress(54, "encoding_core", f"正在编码 {args.core_bitrate} kbps E-AC-3 核心")
         run([ffmpeg, "-v", "error", "-y", "-i", str(pre_wav), "-map", "0:a:0",
-             "-c:a", "eac3", "-b:a", "768k", "-minrate", "768k", "-maxrate", "768k",
+             "-c:a", "eac3", "-b:a", f"{args.core_bitrate}k", "-minrate", f"{args.core_bitrate}k", "-maxrate", f"{args.core_bitrate}k",
              "-ar", "48000", "-ac", "6", "-dialnorm", "-21", "-f", "eac3", str(core)])
         pre_wav.unlink(missing_ok=True)
         progress(66, "encoding_objects", "正在写入 12 个动态对象、空间坐标与 JOC 边信息")
         temp_out = work / "atmos_objects.ec3"
-        inject_objects(ffmpeg, encoder, core, manifest, temp_out)
+        inject_objects(
+            ffmpeg, encoder, core, manifest, temp_out,
+            pan=args.pan, joc_select=args.joc_select, joc_lambda=args.joc_lambda,
+            emdf_budget=args.emdf_budget, surround_phase_shift=args.surround_phase_shift,
+        )
         core.unlink(missing_ok=True)
         progress(88, "verifying", "正在验证 Atmos 对象码流")
         probe = run([ffprobe, "-v", "error", "-show_entries", "stream=codec_name,profile,channels,sample_rate:format=duration,size",
@@ -450,6 +470,11 @@ def convert(args) -> None:
             "duration_seconds": source_duration,
             "codec": "eac3", "profile": "Dolby Digital Plus + Dolby Atmos",
             "sample_rate": 48000, "objects": 12, "lfe": 1,
+            "options": {
+                "coreBitrateKbps": args.core_bitrate, "gainDb": args.gain_db,
+                "pan": args.pan, "jocSelect": args.joc_select, "jocLambda": args.joc_lambda,
+                "emdfBudget": args.emdf_budget, "surroundPhaseShift": args.surround_phase_shift,
+            },
         })
         progress(100, "done", "转换完成")
     finally:
@@ -470,6 +495,13 @@ def main() -> int:
     ap.add_argument("--ffmpeg", default="ffmpeg")
     ap.add_argument("--ffprobe", default="ffprobe")
     ap.add_argument("--encoder", required=True)
+    ap.add_argument("--core-bitrate", type=int, choices=[640, 768, 896], default=768)
+    ap.add_argument("--gain-db", type=float, default=-7.5)
+    ap.add_argument("--pan", choices=["hard71", "hard51", "vbap"], default="hard71")
+    ap.add_argument("--joc-select", choices=["knapsack", "greedy"], default="knapsack")
+    ap.add_argument("--joc-lambda", type=float, default=0.001)
+    ap.add_argument("--emdf-budget", type=int, default=511)
+    ap.add_argument("--surround-phase-shift", action="store_true")
     args = ap.parse_args()
     try:
         convert(args)

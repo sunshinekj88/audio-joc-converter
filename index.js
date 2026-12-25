@@ -12,6 +12,16 @@ const BACKEND = path.join(PLUGIN_DIR, "backend", "convert.py");
 const PYDEPS = path.join(PLUGIN_DIR, "vendor", "pydeps");
 const API_BASE = "/api/audio-joc";
 const MAX_CONCURRENT = Math.max(1, typeof os.availableParallelism === "function" ? os.availableParallelism() : (os.cpus()?.length || 1));
+const CORE_BITRATES = [640, 768, 896];
+const GENERATION_DEFAULTS = Object.freeze({
+  coreBitrateKbps: 768,
+  gainDb: -7.5,
+  pan: "hard71",
+  jocSelect: "knapsack",
+  jocLambda: 0.001,
+  emdfBudget: 511,
+  surroundPhaseShift: false,
+});
 const SUPPORTED_AUDIO_EXTENSIONS = new Set([
   ".mp3", ".flac", ".wav", ".wave", ".m4a", ".m4b", ".aac", ".ogg", ".oga", ".opus",
   ".wma", ".ape", ".aiff", ".aif", ".aifc", ".alac", ".mka", ".mp4", ".webm", ".mkv",
@@ -23,6 +33,44 @@ class ApiError extends Error {
     super(message);
     this.status = status;
   }
+}
+
+function normalizeGenerationOptions(raw) {
+  if (raw === undefined || raw === null) return { ...GENERATION_DEFAULTS };
+  if (typeof raw !== "object" || Array.isArray(raw)) throw new ApiError(400, "生成选项格式无效。");
+  const value = (key) => raw[key] === undefined ? GENERATION_DEFAULTS[key] : raw[key];
+  const numeric = (key) => {
+    const input = value(key);
+    return typeof input === "number" || (typeof input === "string" && input.trim() !== "") ? Number(input) : NaN;
+  };
+
+  const coreBitrateKbps = numeric("coreBitrateKbps");
+  if (!Number.isInteger(coreBitrateKbps) || !CORE_BITRATES.includes(coreBitrateKbps)) {
+    throw new ApiError(400, "核心码率必须为 640、768 或 896 kbps。");
+  }
+  const gainDb = numeric("gainDb");
+  if (!Number.isFinite(gainDb) || gainDb < -12 || gainDb > 0) {
+    throw new ApiError(400, "母带增益必须在 -12 dB 到 0 dB 之间。");
+  }
+  const pan = value("pan");
+  if (!["hard71", "hard51", "vbap"].includes(pan)) {
+    throw new ApiError(400, "声像规律必须为 hard71、hard51 或 vbap。");
+  }
+  const jocSelect = value("jocSelect");
+  if (!["knapsack", "greedy"].includes(jocSelect)) {
+    throw new ApiError(400, "JOC 选择策略必须为 knapsack 或 greedy。");
+  }
+  const jocLambda = numeric("jocLambda");
+  if (!Number.isFinite(jocLambda) || jocLambda < 0 || jocLambda > 0.1) {
+    throw new ApiError(400, "JOC λ 必须在 0 到 0.1 之间。");
+  }
+  const emdfBudget = numeric("emdfBudget");
+  if (!Number.isInteger(emdfBudget) || emdfBudget < 64 || emdfBudget > 511) {
+    throw new ApiError(400, "EMDF 预算必须为 64 到 511 之间的整数。");
+  }
+  const surroundPhaseShift = value("surroundPhaseShift");
+  if (typeof surroundPhaseShift !== "boolean") throw new ApiError(400, "环绕相位偏移选项必须为布尔值。");
+  return { coreBitrateKbps, gainDb, pan, jocSelect, jocLambda, emdfBudget, surroundPhaseShift };
 }
 
 function json(data, status = 200) {
@@ -50,6 +98,7 @@ function publicJob(job) {
     format: job.outputFormat,
     overwrite: job.overwrite,
     concurrency: job.concurrency,
+    options: job.options,
     outputDir: job.outputDir,
     total: job.items.length,
     completed: done,
@@ -139,6 +188,7 @@ export function createAudioJocService(ctx, config = {}) {
       throw new ApiError(400, "覆盖选项格式无效。");
     }
     const overwrite = body.overwrite !== false;
+    const options = normalizeGenerationOptions(body.options);
     if (outputDir) {
       try {
         await mkdir(outputDir, { recursive: true });
@@ -194,7 +244,7 @@ export function createAudioJocService(ctx, config = {}) {
       });
     }
     return {
-      id: randomUUID(), status: "running", outputFormat, overwrite, concurrency: Math.min(MAX_CONCURRENT, items.length),
+      id: randomUUID(), status: "running", outputFormat, overwrite, options, concurrency: Math.min(MAX_CONCURRENT, items.length),
       outputDir, createdAt: Date.now(),
       startedAt: null, finishedAt: null, items, error: null,
     };
@@ -238,6 +288,16 @@ export function createAudioJocService(ctx, config = {}) {
         "--ffmpeg", ffmpeg, "--ffprobe", ffprobe, "--encoder", ENCODER,
       ];
       if (job.overwrite) args.push("--overwrite");
+      const options = job.options || GENERATION_DEFAULTS;
+      args.push(
+        "--core-bitrate", String(options.coreBitrateKbps),
+        "--gain-db", String(options.gainDb),
+        "--pan", options.pan,
+        "--joc-select", options.jocSelect,
+        "--joc-lambda", String(options.jocLambda),
+        "--emdf-budget", String(options.emdfBudget),
+      );
+      if (options.surroundPhaseShift) args.push("--surround-phase-shift");
       const child = spawn(python, args, { windowsHide: true, stdio: ["ignore", "pipe", "pipe"], env: pythonEnv() });
       activeChildren.add(child);
       let stdoutBuf = "";
@@ -666,7 +726,10 @@ export function createAudioJocService(ctx, config = {}) {
     try {
       if (route === `${API_BASE}/health`) {
         if (request.method !== "GET") return json({ error: "Method not allowed" }, 405);
-        return json({ ok: true, version: "1.5.0", api: API_BASE, maxConcurrent: MAX_CONCURRENT, overwriteDefault: true, folderScan: true, maxDurationSeconds: 600 });
+        return json({
+          ok: true, version: "1.6.0", api: API_BASE, maxConcurrent: MAX_CONCURRENT, overwriteDefault: true, folderScan: true,
+          coreBitrateOptions: CORE_BITRATES, generationDefaults: GENERATION_DEFAULTS, maxDurationSeconds: 600,
+        });
       }
       if (route === `${API_BASE}/pick-files`) {
         if (request.method !== "POST") return json({ error: "Method not allowed" }, 405);
