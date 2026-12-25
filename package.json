@@ -1,6 +1,6 @@
 {
   "name": "@local/audio-joc-converter",
-  "version": "1.6.0",
+  "version": "1.6.1",
   "private": true,
   "type": "module",
   "description": "Parallel unlimited-size batch-convert music from files or folders into E-AC-3 JOC audio. Includes an explicit Generation options panel for every tunable encoder setting, its default and allowed values/range, plus M4A/MKA/EC3 formats, overwrite control and generated-size reporting.",

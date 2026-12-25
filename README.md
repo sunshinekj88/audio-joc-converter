@@ -1,15 +1,63 @@
-# Audio JOC converter
+# Audio JOC converter · 音频 JOC 转换器
 
-DSH Web GUI plugin for batch-converting music files into object-coded E‑AC‑3 JOC audio.
+**选择说明语言 / Choose documentation language:** [简体中文](#简体中文说明) · [English](#english-readme)
 
-- Open it from the **JOC** action at the foot of the sidebar.
-- Select one or many music files, or click **Choose folder** beside **Add music files** to scan the selected folder and all its subfolders and add every supported audio file automatically. Duplicate paths are skipped. There is no batch file-count limit.
-- Leave the output field empty to write beside every source, or pick a different output folder.
-- A dedicated **Generation options** area sits above the format cards. It lists every tunable encoder setting with its starting default, current control value and allowed choices or range. It includes core bitrate, master gain, downmix panning law, JOC fallback strategy, JOC rate–distortion λ, EMDF metadata budget, surround +90° phase shift and overwrite behavior. **Restore defaults** resets them; custom values travel with the job and return when the panel is reopened.
-- Choose **M4A (recommended)** to wrap the 48 kHz E‑AC‑3 JOC stream (12 dynamic objects + one LFE bed) in an audio-branded MP4 container that Windows Explorer reads natively: title, `#`, contributing artists, album artist, album, composer, genre, year, disc and cover art are visible in its music columns. **MKA** remains available for Matroska compatibility, but Windows' built-in Explorer does not surface its `#`, contributing-artist or album tags. **EC3** is the raw elementary stream without embedded metadata.
-- Conversions run concurrently: up to the machine's available logical processors (12 on the development machine), or all selected files at once when fewer are selected. The queue refills automatically as files finish.
-- **Overwrite files with the same name** is checked by default. An existing output is replaced only after the new file has been fully encoded and verified; a failure or a cancellation before commit leaves it untouched. Selected source files are always protected, even if an output name would coincide with one. Uncheck it to keep existing files and assign automatic numbered names instead.
-- Every completed result has **Play (stereo preview)** for an in-browser audition, **Default player** to open the actual output in the system-associated player, and **Open folder** to reveal the generated file.
-- Each successful result also reports the generated output's file size.
+---
 
-See [docs/DETAIL.md](docs/DETAIL.md) for usage, technical details, and the important certification/playback limitations.
+## 简体中文说明
+
+用于 DeepSeek Harness（DSH）的音频插件：把音乐文件或整个音乐文件夹批量转换为 **E‑AC‑3 JOC 对象音频**，支持并发处理、原曲标签迁移、生成选项调节、覆盖控制和多种播放方式。
+
+- 点击 DSH 侧栏底部的 **JOC** 打开插件。
+- **添加音乐文件**：在 Windows 文件选择器中多选音乐。也可点击旁边的 **选择文件夹**，递归扫描所选目录及全部子目录，自动加入所有支持的音频（扩展名不区分大小写），去重并按自然顺序排列；文本、图片和不支持的文件会忽略。没有单次文件数上限。
+- **输出位置**：留空时每个输出保存到对应源文件旁，也可选择统一输出文件夹。
+- **生成选项** 位于「生成格式」上方，完整列出每个可调编码选项的当前值、默认值以及可选值或范围，包括核心码率、母带增益、下混声像规律、JOC 回退策略、JOC 率失真权重 λ、EMDF 元数据预算、环绕 +90° 相位偏移和覆盖同名文件。初始为默认值，可一键恢复默认值，自定义设置随任务保存。
+
+| 生成格式 | 用途与说明 |
+| --- | --- |
+| **M4A（推荐）** | 带音频品牌标识的 MP4 容器，内部仍是同一条 E‑AC‑3 JOC 码流。Windows 资源管理器可直接显示标题、`#`（音轨号）、参与创作的艺术家、专辑艺术家、唱片集、作曲家、流派、年份、碟号及封面。 |
+| **MKA（Matroska）** | 适合需要 Matroska 兼容的场景。标签与封面已写入文件，但 Windows 内置资源管理器不会显示 MKA 的 `#`、参与创作的艺术家和唱片集；要在资源管理器直接查看这些列，请选 M4A。 |
+| **EC3（原始码流）** | 仅原始 E‑AC‑3 JOC 码流，不嵌入标签或封面。 |
+
+- **并发转换**：最大同时转换数取本机可用逻辑处理器数量；选中文件较少时全部同时开始，超过上限时其余文件排队并自动补位。
+- **覆盖同名文件** 默认开启：仅在新文件完整编码并校验成功后，才原子替换旧同名输出；失败或取消不会破坏旧文件。关闭后保留旧文件并自动使用 `名称 (1).m4a`、`名称 (2).m4a` 等编号。任何被选中的源文件都受保护，绝不会被当作覆盖目标。
+- 每个成功结果都会显示 **生成文件大小**，并提供：
+  - **播放（立体声试听）**：浏览器内试听，由 5.1 核心下混为立体声 MP3；这只是快速试听，不是 Atmos 对象还原。
+  - **默认播放器播放**：调用系统默认播放器打开实际输出。
+  - **打开所在目录**：在资源管理器中定位并选中生成文件。
+- 最终音频采样率固定为 48 kHz；输出为有损 E‑AC‑3 JOC，不提供 16/24/32-bit 之类的 PCM 采样位数（位深）选项。内部 24-bit 对象母版只是临时中间文件。
+- 这是**研究级的对象化 Atmos 兼容码流，不是 Dolby 官方认证成品**。支持 E‑AC‑3 JOC 对象还原的播放器或工具才能还原高度与对象层，普通播放器通常只解码 5.1 核心。
+
+**详细中文说明：** [docs/DETAIL.md](docs/DETAIL.md)
+
+**English documentation:** [README English](#english-readme) · [Detailed English guide](docs/DETAIL.en.md)
+
+---
+
+## English README
+
+A DeepSeek Harness (DSH) plugin for batch-converting music files or entire music folders into **E‑AC‑3 JOC object audio**, with concurrent processing, source metadata transfer, adjustable generation options, overwrite control and multiple playback actions.
+
+- Open it from the **JOC** action at the foot of the DSH sidebar.
+- **Add music files**: multi-select music in the Windows file picker. Or click **Choose folder** beside it to recursively scan the selected folder and all subfolders, automatically add every supported audio file (case-insensitive extensions), remove duplicates and sort naturally. Text, images and unsupported files are ignored. There is no batch file-count limit.
+- **Output location**: leave empty to save each result beside its source, or choose a shared output folder.
+- **Generation options** sits above **Output format** and lists every tunable encoder setting with its current value, default and allowed choices or range: core bitrate, master gain, downmix panning law, JOC fallback strategy, JOC rate–distortion λ, EMDF metadata budget, surround +90° phase shift and overwrite behavior. Values start at their defaults, can be restored with one click, and travel with the job.
+
+| Output format | Purpose and behavior |
+| --- | --- |
+| **M4A (recommended)** | Audio-branded MP4 containing the same E‑AC‑3 JOC stream. Windows Explorer natively shows the title, `#` track number, contributing artists, album artist, album, composer, genre, year, disc and cover art. |
+| **MKA (Matroska)** | For Matroska compatibility. Tags and cover are embedded, but Windows' built-in Explorer does not show MKA `#`, contributing-artist or album columns. Choose M4A to see those columns in Explorer. |
+| **EC3 (raw bitstream)** | Raw E‑AC‑3 JOC elementary stream only; no embedded tags or cover. |
+
+- **Concurrent conversion**: the active limit is the number of available logical processors. If fewer files are selected, all start together; additional files queue and backfill automatically as workers finish.
+- **Overwrite existing same-name files** is on by default: an old output is atomically replaced only after full encoding and verification. Failure or cancellation before commit leaves it intact. Turn it off to keep old files and automatically assign `Name (1).m4a`, `Name (2).m4a`, and so on. Selected source files are always protected and can never be overwritten as targets.
+- Every successful result reports the **generated file size** and offers:
+  - **Play (stereo preview)**: browser audition decoded from the 5.1 core to a stereo MP3. This is a quick preview, not object rendering.
+  - **Default player**: opens the actual output in the system-associated player.
+  - **Open folder**: reveals and selects the generated file in the system file manager.
+- The final sample rate is fixed at 48 kHz. Output is lossy E‑AC‑3 JOC, so there is no selectable 16/24/32-bit PCM sample bit depth; the internal 24-bit object master is only a temporary intermediate.
+- This is a **research-grade object-coded Atmos-compatible bitstream, not a Dolby-certified product**. Reproduction of heights and objects requires a player or tool that understands E‑AC‑3 JOC; ordinary players usually decode only the 5.1 core.
+
+**Detailed English guide:** [docs/DETAIL.en.md](docs/DETAIL.en.md)
+
+**中文说明：** [README 中文](#简体中文说明) · [详细中文说明](docs/DETAIL.md)

@@ -2,6 +2,6 @@
   "meta": {
     "title": "Audio JOC converter",
     "description": "Parallel conversion of music files or whole folders into E-AC-3 JOC audio. A generation-options panel exposes every tunable encoder setting with current defaults and allowed values or ranges; choose tagged M4A, MKA or raw EC3, with overwrite control, generated-size display and playback actions.",
-    "detail": "docs/DETAIL.md"
+    "detail": "docs/DETAIL.en.md"
   }
 }
