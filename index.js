@@ -1,0 +1,472 @@
+import { spawn } from "node:child_process";
+import { mkdtemp, readdir, rm, stat, mkdir, access } from "node:fs/promises";
+import { constants as fsConstants } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { randomUUID } from "node:crypto";
+import { fileURLToPath } from "node:url";
+
+const PLUGIN_DIR = path.dirname(fileURLToPath(import.meta.url));
+const ENCODER = path.join(PLUGIN_DIR, "bin", "dolby-atmos-encoder.exe");
+const BACKEND = path.join(PLUGIN_DIR, "backend", "convert.py");
+const PYDEPS = path.join(PLUGIN_DIR, "vendor", "pydeps");
+const API_BASE = "/api/audio-joc";
+const MAX_FILES = 100;
+
+class ApiError extends Error {
+  constructor(status, message) {
+    super(message);
+    this.status = status;
+  }
+}
+
+function json(data, status = 200) {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" },
+  });
+}
+
+function publicJob(job) {
+  if (!job) return null;
+  let weighted = 0;
+  let done = 0;
+  let failed = 0;
+  let cancelled = 0;
+  for (const item of job.items) {
+    if (item.status === "done") { weighted += 100; done++; }
+    else if (item.status === "error") { weighted += 100; failed++; }
+    else if (item.status === "cancelled") { weighted += Math.max(0, Math.min(100, item.progress || 0)); cancelled++; }
+    else weighted += Math.max(0, Math.min(100, item.progress || 0));
+  }
+  return {
+    id: job.id,
+    status: job.status,
+    outputDir: job.outputDir,
+    total: job.items.length,
+    completed: done,
+    failed,
+    cancelled,
+    settled: done + failed + cancelled,
+    overallProgress: job.items.length ? Math.round((weighted / job.items.length) * 10) / 10 : 0,
+    createdAt: job.createdAt,
+    startedAt: job.startedAt,
+    finishedAt: job.finishedAt,
+    error: job.error || null,
+    items: job.items.map((item) => ({
+      id: item.id,
+      input: item.input,
+      name: item.name,
+      size: item.size,
+      output: item.output,
+      status: item.status,
+      progress: item.progress,
+      stage: item.stage,
+      detail: item.detail,
+      message: item.message || null,
+      durationMs: item.startedAt && item.finishedAt ? item.finishedAt - item.startedAt : null,
+    })),
+  };
+}
+
+async function exists(file) {
+  try {
+    await access(file, fsConstants.F_OK);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function sanitizeStem(input) {
+  const parsed = path.parse(input);
+  const stem = parsed.name.trim();
+  return stem || "audio";
+}
+
+export function createAudioJocService(ctx, config = {}) {
+  const ffmpeg = config.ffmpeg || "ffmpeg";
+  const ffprobe = config.ffprobe || "ffprobe";
+  const python = config.python || "python";
+  const jobs = new Map();
+  let latestJob = null;
+  let activeJob = null;
+  let activeChild = null;
+  let dialogChild = null;
+  let dialogOpen = false;
+  let planning = false;
+  let disposed = false;
+
+  function pythonEnv() {
+    const old = process.env.PYTHONPATH ? path.delimiter + process.env.PYTHONPATH : "";
+    return {
+      ...process.env,
+      PYTHONPATH: PYDEPS + old,
+      PYTHONUTF8: "1",
+      PYTHONIOENCODING: "utf-8",
+    };
+  }
+
+  async function planJobInner(body) {
+    if (!body || !Array.isArray(body.inputs) || body.inputs.length === 0) {
+      throw new ApiError(400, "请先选择至少一个音乐文件。");
+    }
+    if (body.inputs.length > MAX_FILES) {
+      throw new ApiError(400, `一次最多选择 ${MAX_FILES} 个文件，请分批转换。`);
+    }
+    const outputDirRaw = typeof body.outputDir === "string" ? body.outputDir.trim() : "";
+    if (outputDirRaw && !path.isAbsolute(outputDirRaw)) {
+      throw new ApiError(400, "自定义输出目录必须是绝对路径。");
+    }
+    const outputDir = outputDirRaw ? path.resolve(outputDirRaw) : null;
+    if (outputDir) {
+      try {
+        await mkdir(outputDir, { recursive: true });
+        const info = await stat(outputDir);
+        if (!info.isDirectory()) throw new Error("not a directory");
+      } catch {
+        throw new ApiError(400, `无法创建或访问输出目录：${outputDir}`);
+      }
+    }
+
+    const seen = new Set();
+    const inputs = [];
+    for (const raw of body.inputs) {
+      if (typeof raw !== "string" || !raw.trim()) throw new ApiError(400, "文件列表包含无效路径。");
+      if (!path.isAbsolute(raw)) throw new ApiError(400, `不是绝对路径：${raw}`);
+      const resolved = path.resolve(raw);
+      const key = process.platform === "win32" ? resolved.toLowerCase() : resolved;
+      if (!seen.has(key)) { seen.add(key); inputs.push(resolved); }
+    }
+
+    const reserved = new Set();
+    const items = [];
+    for (const input of inputs) {
+      let info;
+      try { info = await stat(input); } catch { throw new ApiError(400, `文件不存在或无法访问：${input}`); }
+      if (!info.isFile()) throw new ApiError(400, `不是普通文件：${input}`);
+      const destDir = outputDir || path.dirname(input);
+      const stem = sanitizeStem(input);
+      let target = "";
+      for (let n = 0; n < 10000; n++) {
+        const candidate = path.join(destDir, `${stem}${n ? ` (${n})` : ""}.ec3`);
+        const key = process.platform === "win32" ? candidate.toLowerCase() : candidate;
+        if (!reserved.has(key) && !(await exists(candidate))) { target = candidate; reserved.add(key); break; }
+      }
+      if (!target) throw new ApiError(500, `无法为 ${path.basename(input)} 分配输出文件名。`);
+      items.push({
+        id: randomUUID(), input, name: path.basename(input), size: info.size, output: target,
+        status: "queued", progress: 0, stage: "queued", detail: "等待转换", message: "",
+        startedAt: null, finishedAt: null,
+      });
+    }
+    return {
+      id: randomUUID(), status: "running", outputDir, createdAt: Date.now(),
+      startedAt: null, finishedAt: null, items, error: null,
+    };
+  }
+
+  async function planJob(body) {
+    if (activeJob || planning) throw new ApiError(409, "已有转换任务正在运行，请等待完成或先取消。");
+    planning = true;
+    try {
+      return await planJobInner(body);
+    } finally {
+      planning = false;
+    }
+  }
+
+  function startJob(job) {
+    jobs.set(job.id, job);
+    latestJob = job;
+    activeJob = job;
+    void runJob(job);
+    return job;
+  }
+
+  function killTree(child) {
+    if (!child || child.killed) return;
+    if (process.platform === "win32" && child.pid) {
+      try {
+        spawn("taskkill", ["/PID", String(child.pid), "/T", "/F"], { windowsHide: true, stdio: "ignore" })
+          .on("error", () => { try { child.kill(); } catch {} });
+      } catch { try { child.kill(); } catch {} }
+    } else {
+      try { child.kill("SIGTERM"); } catch {}
+    }
+  }
+
+  function runBackend(job, item, tempDir) {
+    return new Promise((resolve) => {
+      if (disposed) { resolve({ code: -1, error: "插件已停用" }); return; }
+      const args = [
+        "-u", BACKEND, "--input", item.input, "--output", item.output, "--temp-dir", tempDir,
+        "--ffmpeg", ffmpeg, "--ffprobe", ffprobe, "--encoder", ENCODER,
+      ];
+      const child = spawn(python, args, { windowsHide: true, stdio: ["ignore", "pipe", "pipe"], env: pythonEnv() });
+      activeChild = child;
+      let stdoutBuf = "";
+      let stderrBuf = "";
+      let resultPayload = null;
+      let errorMessage = "";
+      let settled = false;
+      const finish = (payload) => {
+        if (settled) return;
+        settled = true;
+        if (activeChild === child) activeChild = null;
+        resolve(payload);
+      };
+      const consumeLines = (chunk) => {
+        stdoutBuf += chunk;
+        let idx;
+        while ((idx = stdoutBuf.indexOf("\n")) >= 0) {
+          const line = stdoutBuf.slice(0, idx).trim();
+          stdoutBuf = stdoutBuf.slice(idx + 1);
+          if (line.startsWith("@@PROGRESS ")) {
+            try {
+              const p = JSON.parse(line.slice(11));
+              item.progress = Math.max(item.progress, Math.min(99, Number(p.progress) || 0));
+              item.stage = String(p.stage || item.stage);
+              item.detail = String(p.detail || "");
+            } catch {}
+          } else if (line.startsWith("@@RESULT ")) {
+            try { resultPayload = JSON.parse(line.slice(9)); } catch {}
+          } else if (line.startsWith("@@ERROR ")) {
+            errorMessage = line.slice(8).trim();
+          }
+        }
+      };
+      child.stdout.setEncoding("utf8");
+      child.stderr.setEncoding("utf8");
+      child.stdout.on("data", consumeLines);
+      child.stderr.on("data", (chunk) => { stderrBuf = (stderrBuf + chunk).slice(-8000); });
+      child.on("error", (err) => {
+        if (job.cancelRequested) finish({ code: -1, cancelled: true, error: "已取消" });
+        else finish({ code: -1, error: `无法启动 Python 后端：${err.message}` });
+      });
+      child.on("close", (code) => {
+        if (stdoutBuf.trim()) consumeLines("\n");
+        if (job.cancelRequested) {
+          finish({ code: code ?? -1, cancelled: true, error: "已取消" });
+        } else if (code === 0) {
+          finish({ code: 0, result: resultPayload });
+        } else {
+          const lastErr = stderrBuf.trim().split(/\r?\n/).filter(Boolean).slice(-1)[0];
+          finish({ code: code ?? -1, error: errorMessage || lastErr || `转换后端退出码 ${code}` });
+        }
+      });
+    });
+  }
+
+  async function cleanupRetry(dir) {
+    for (let i = 0; i < 4; i++) {
+      try { await rm(dir, { recursive: true, force: true }); return; } catch { await new Promise((r) => setTimeout(r, 250)); }
+    }
+  }
+
+  async function runJob(job) {
+    let tempDir = null;
+    try {
+      tempDir = await mkdtemp(path.join(os.tmpdir(), "dsh-audio-joc-"));
+      job.startedAt = Date.now();
+      for (let i = 0; i < job.items.length; i++) {
+        const item = job.items[i];
+        if (job.cancelRequested) {
+          item.status = "cancelled"; item.stage = "cancelled"; item.detail = "已取消";
+          continue;
+        }
+        item.status = "running";
+        item.startedAt = Date.now();
+        item.stage = "preparing";
+        item.detail = "正在分析音乐文件";
+        item.progress = 2;
+        const outcome = await runBackend(job, item, tempDir);
+        item.finishedAt = Date.now();
+        if (outcome.cancelled || job.cancelRequested) {
+          item.status = "cancelled"; item.stage = "cancelled"; item.detail = "已取消"; item.message = null;
+        } else if (outcome.code === 0) {
+          item.status = "done"; item.progress = 100; item.stage = "done"; item.detail = "转换完成"; item.message = null;
+          if (outcome.result?.output) item.output = outcome.result.output;
+        } else {
+          item.status = "error"; item.stage = "error";
+          item.message = outcome.error || "转换失败";
+          item.detail = "转换失败";
+        }
+      }
+    } catch (error) {
+      job.error = error instanceof Error ? error.message : String(error);
+      for (const item of job.items) {
+        if (item.status === "queued" || item.status === "running") {
+          item.status = "error"; item.stage = "error"; item.detail = "任务失败"; item.message = job.error;
+        }
+      }
+    } finally {
+      if (tempDir) await cleanupRetry(tempDir);
+      job.finishedAt = Date.now();
+      if (job.cancelRequested) job.status = "cancelled";
+      else if (job.items.every((x) => x.status === "done")) job.status = "completed";
+      else if (job.items.some((x) => x.status === "done")) job.status = "partial";
+      else job.status = "failed";
+      if (activeChild) { try { activeChild.kill(); } catch {} activeChild = null; }
+      if (activeJob === job) activeJob = null;
+    }
+  }
+
+  function cancelActive() {
+    if (!activeJob) return null;
+    activeJob.cancelRequested = true;
+    for (const item of activeJob.items) {
+      if (item.status === "queued") { item.status = "cancelled"; item.stage = "cancelled"; item.detail = "已取消"; }
+    }
+    if (activeChild) killTree(activeChild);
+    return activeJob;
+  }
+
+  function pickFiles(locale = "zh") {
+    return new Promise((resolve, reject) => {
+      if (dialogOpen) { resolve({ paths: [], busy: true }); return; }
+      dialogOpen = true;
+      const english = String(locale).toLowerCase().startsWith("en");
+      const title = english ? "Choose music files (multiple)" : "选择音乐文件（可多选）";
+      const filter = english
+        ? "Music files|*.mp3;*.flac;*.wav;*.m4a;*.aac;*.ogg;*.opus;*.wma;*.ape;*.aiff;*.aif;*.alac;*.mka;*.mp4;*.webm|All files|*.*"
+        : "音乐文件|*.mp3;*.flac;*.wav;*.m4a;*.aac;*.ogg;*.opus;*.wma;*.ape;*.aiff;*.aif;*.alac;*.mka;*.mp4;*.webm|所有文件|*.*";
+      const script = [
+        "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8",
+        "Add-Type -AssemblyName System.Windows.Forms",
+        "$dialog = New-Object System.Windows.Forms.OpenFileDialog",
+        "$dialog.Title = '" + title + "'",
+        "$dialog.Multiselect = $true",
+        "$dialog.CheckFileExists = $true",
+        "$dialog.Filter = '" + filter + "'",
+        "if ($dialog.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {",
+        "  $result = @{ enabled = $true; paths = @($dialog.FileNames) }",
+        "} else { $result = @{ enabled = $true; paths = @() } }",
+        "[Console]::Out.Write(($result | ConvertTo-Json -Compress -Depth 4))",
+      ].join("\n");
+      const encoded = Buffer.from(script, "utf16le").toString("base64");
+      let out = "";
+      let err = "";
+      let child;
+      try {
+        child = spawn("powershell.exe", ["-NoLogo", "-NoProfile", "-STA", "-NonInteractive", "-WindowStyle", "Hidden", "-EncodedCommand", encoded], { windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
+      } catch (e) {
+        dialogOpen = false;
+        reject(e);
+        return;
+      }
+      dialogChild = child;
+      child.stdout.setEncoding("utf8");
+      child.stderr.setEncoding("utf8");
+      child.stdout.on("data", (d) => { out += d; });
+      child.stderr.on("data", (d) => { err += d; });
+      child.on("error", (e) => { dialogOpen = false; dialogChild = null; reject(e); });
+      child.on("close", (code) => {
+        dialogOpen = false; dialogChild = null;
+        if (code !== 0) { reject(new Error(err.trim() || `文件选择器退出码 ${code}`)); return; }
+        try {
+          const text = out.replace(/^\uFEFF/, "").trim();
+          const start = text.indexOf("{"); const end = text.lastIndexOf("}");
+          const parsed = JSON.parse(text.slice(start, end + 1));
+          resolve({ enabled: true, paths: Array.isArray(parsed.paths) ? parsed.paths : (parsed.paths ? [parsed.paths] : []) });
+        } catch (e) { reject(new Error("无法解析文件选择结果")); }
+      });
+    });
+  }
+
+  async function handle(request) {
+    const url = new URL(request.url);
+    const route = url.pathname;
+    try {
+      if (route === `${API_BASE}/health`) {
+        if (request.method !== "GET") return json({ error: "Method not allowed" }, 405);
+        return json({ ok: true, version: "1.0.0", api: API_BASE, maxFiles: MAX_FILES, maxDurationSeconds: 600 });
+      }
+      if (route === `${API_BASE}/pick-files`) {
+        if (request.method !== "POST") return json({ error: "Method not allowed" }, 405);
+        let locale = "zh";
+        try { const body = await request.json(); locale = body && typeof body.locale === "string" ? body.locale : locale; } catch {}
+        try { const picked = await pickFiles(locale); return json(picked); }
+        catch (error) { return json({ error: `无法打开文件选择器：${error.message}` }, 500); }
+      }
+      if (route === `${API_BASE}/jobs` && request.method === "POST") {
+        if (Number(request.headers.get("content-length") || 0) > 1_000_000) return json({ error: "请求过大" }, 413);
+        let body;
+        try { body = await request.json(); } catch { return json({ error: "请求格式无效" }, 400); }
+        const job = await planJob(body);
+        startJob(job);
+        return json({ job: publicJob(job) }, 202);
+      }
+      if (route === `${API_BASE}/jobs/current` && request.method === "GET") {
+        return json({ job: publicJob(latestJob) });
+      }
+      if (route === `${API_BASE}/jobs/cancel` && request.method === "POST") {
+        const job = cancelActive();
+        return json({ job: publicJob(job) });
+      }
+      return json({ error: "Not found" }, 404);
+    } catch (error) {
+      if (error instanceof ApiError) return json({ error: error.message }, error.status);
+      return json({ error: `插件服务异常：${error instanceof Error ? error.message : String(error)}` }, 500);
+    }
+  }
+
+  async function handleNode(req, res) {
+    let bodyText = "";
+    if (req.method === "POST") {
+      let size = 0;
+      for await (const chunk of req) {
+        size += chunk.length;
+        if (size > 1_000_000) {
+          res.writeHead(413, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
+          res.end(JSON.stringify({ error: "请求过大" }));
+          return;
+        }
+        bodyText += chunk.toString("utf8");
+      }
+    }
+    const fakeRequest = {
+      method: req.method,
+      url: "http://local" + (req.url || "/"),
+      headers: { get: (name) => req.headers[String(name).toLowerCase()] ?? null },
+      async json() { return JSON.parse(bodyText); },
+    };
+    const response = await handle(fakeRequest);
+    res.writeHead(response.status, Object.fromEntries(response.headers.entries()));
+    res.end(Buffer.from(await response.arrayBuffer()));
+  }
+
+  function routes() {
+    return [
+      { kind: "exact", path: `${API_BASE}/health`, auth: "required", handler: handleNode },
+      { kind: "exact", path: `${API_BASE}/pick-files`, auth: "required", handler: handleNode },
+      { kind: "exact", path: `${API_BASE}/jobs`, auth: "required", handler: handleNode },
+      { kind: "exact", path: `${API_BASE}/jobs/current`, auth: "required", handler: handleNode },
+      { kind: "exact", path: `${API_BASE}/jobs/cancel`, auth: "required", handler: handleNode },
+    ];
+  }
+
+  async function dispose() {
+    disposed = true;
+    if (activeJob) activeJob.cancelRequested = true;
+    if (activeChild) killTree(activeChild);
+    if (dialogChild) { try { dialogChild.kill(); } catch {} }
+    activeChild = null;
+    dialogChild = null;
+  }
+
+  return { routes, handle, planJob, startJob, cancelActive, pickFiles, dispose, _debug: { PYDEPS, ENCODER, BACKEND } };
+}
+
+export const inject = ["webServer"];
+
+export function apply(ctx, config = {}) {
+  const service = createAudioJocService(ctx, config);
+  ctx.effect(() => {
+    const disposers = service.routes().map((route) => ctx.webServer.register(route));
+    return () => {
+      for (const dispose of disposers) { try { dispose(); } catch {} }
+      void service.dispose();
+    };
+  });
+}

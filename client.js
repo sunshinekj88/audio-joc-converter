@@ -1,0 +1,543 @@
+window.__ModuleLoader__.load({
+  id: "@local/audio-joc-converter",
+  factory(require) {
+    const React = require("react");
+    const h = React.createElement;
+    const { useState, useEffect, useRef, useCallback, useReducer } = React;
+    const API = "/api/audio-joc";
+    const PANEL_ID = "audio-joc";
+
+    const EN = {
+      "title": "Audio JOC converter",
+      "subtitle": "Batch-convert your music into object-coded E-AC-3 JOC streams, with each output file kept alongside its source by default.",
+      "open": "Open Audio JOC converter",
+      "notice": "Research-grade object audio: 12 dynamic objects plus an LFE bed. Software decoders such as Cavern can restore the height layers; certified Atmos hardware may fall back to the 5.1 core.",
+      "step.select": "Choose music files",
+      "step.select.hint": "MP3, FLAC, WAV, M4A, AAC, OGG, OPUS and other formats that FFmpeg can decode. Select several at once.",
+      "add": "Add music files",
+      "adding": "Waiting for file picker…",
+      "clear": "Clear",
+      "dismiss": "Dismiss",
+      "empty.title": "No files selected yet",
+      "empty.body": "Select one or more songs. Each file is converted separately to an .ec3 stream.",
+      "count": "{n} selected",
+      "remove": "Remove {name}",
+      "step.output": "Output folder",
+      "output.hint": "Leave empty to save each result beside its source file. Existing files are never overwritten; a numbered name is used instead.",
+      "output.placeholder": "Same folder as each source file",
+      "chooseFolder": "Choose folder…",
+      "choosingFolder": "Choosing…",
+      "useSource": "Use source folder",
+      "step.run": "Start conversion",
+      "convert": "Convert selected files",
+      "starting": "Starting…",
+      "cancel": "Cancel conversion",
+      "cancelling": "Cancelling…",
+      "rerun": "Convert again",
+      "job.title": "Conversion results",
+      "job.empty": "Your batch progress and results will appear here.",
+      "job.idle": "Not started",
+      "job.progressLabel": "Overall conversion progress",
+      "job.status.running": "Converting",
+      "job.status.completed": "All complete",
+      "job.status.partial": "Partly complete",
+      "job.status.failed": "Failed",
+      "job.status.cancelled": "Cancelled",
+      "job.overall": "{settled} of {total} finished",
+      "job.doneCount": "{done} succeeded",
+      "job.failCount": "{failed} failed",
+      "job.cancelCount": "{n} cancelled",
+      "job.current": "Working on {name}",
+      "item.queued": "Waiting",
+      "item.done": "Completed",
+      "item.error": "Failed",
+      "item.cancelled": "Cancelled",
+      "item.running": "Converting",
+      "item.size": "{size} MB",
+      "item.saved": "Saved to:",
+      "stage.preparing": "Analysing audio",
+      "stage.mastering": "Building spatial objects",
+      "stage.rendering_core": "Rendering 5.1 core",
+      "stage.encoding_core": "Encoding E-AC-3 core",
+      "stage.encoding_objects": "Writing Atmos objects and JOC data",
+      "stage.verifying": "Verifying stream",
+      "stage.finalizing": "Finishing output",
+      "stage.done": "Completed",
+      "stage.error": "Failed",
+      "stage.cancelled": "Cancelled",
+      "stage.queued": "Waiting",
+      "notice.error.pick": "Could not open the file picker: {message}",
+      "notice.error.folder": "Could not open the folder picker: {message}",
+      "notice.error.start": "Could not start conversion: {message}",
+      "notice.error.cancel": "Could not cancel: {message}",
+      "notice.error.network": "Cannot reach the converter service. Is the plugin enabled?",
+    };
+    const ZH = {
+      "title": "音频 JOC 转换器",
+      "subtitle": "把音乐批量转换成对象化的 E‑AC‑3 JOC 码流；默认输出到每个源文件所在目录。",
+      "open": "打开音频 JOC 转换器",
+      "notice": "研究级对象音频：12 个动态对象＋1 个 LFE 底床。Cavern 等软件解码器可还原高度层；认证 Atmos 硬件可能回退播放 5.1 核心。",
+      "step.select": "选择音乐文件",
+      "step.select.hint": "支持 MP3、FLAC、WAV、M4A、AAC、OGG、OPUS 等 FFmpeg 可解码格式，可一次多选。",
+      "add": "添加音乐文件",
+      "adding": "等待文件选择…",
+      "clear": "清空",
+      "dismiss": "关闭",
+      "empty.title": "还没有选择文件",
+      "empty.body": "选择一个或多个歌曲，每个文件会单独转换成一个 .ec3 码流。",
+      "count": "已选择 {n} 个文件",
+      "remove": "移除 {name}",
+      "step.output": "输出位置",
+      "output.hint": "留空即保存到各源文件所在目录。不会覆盖已有文件，重名时自动使用编号后缀。",
+      "output.placeholder": "默认：与各源文件相同目录",
+      "chooseFolder": "选择文件夹…",
+      "choosingFolder": "选择中…",
+      "useSource": "恢复源目录",
+      "step.run": "开始转换",
+      "convert": "转换所选文件",
+      "starting": "正在启动…",
+      "cancel": "取消转换",
+      "cancelling": "正在取消…",
+      "rerun": "再次转换",
+      "job.title": "转换结果",
+      "job.empty": "批量进度和结果会显示在这里。",
+      "job.idle": "尚未开始",
+      "job.progressLabel": "整体转换进度",
+      "job.status.running": "转换中",
+      "job.status.completed": "全部完成",
+      "job.status.partial": "部分完成",
+      "job.status.failed": "转换失败",
+      "job.status.cancelled": "已取消",
+      "job.overall": "已结束 {settled} / {total}",
+      "job.doneCount": "成功 {done}",
+      "job.failCount": "失败 {failed}",
+      "job.cancelCount": "取消 {n}",
+      "job.current": "正在处理 {name}",
+      "item.queued": "等待中",
+      "item.done": "已完成",
+      "item.error": "失败",
+      "item.cancelled": "已取消",
+      "item.running": "转换中",
+      "item.size": "{size} MB",
+      "item.saved": "保存到：",
+      "stage.preparing": "正在分析音频",
+      "stage.mastering": "正在构建空间对象",
+      "stage.rendering_core": "正在渲染 5.1 核心",
+      "stage.encoding_core": "正在编码 E‑AC‑3 核心",
+      "stage.encoding_objects": "正在写入全景声对象与 JOC 数据",
+      "stage.verifying": "正在校验码流",
+      "stage.finalizing": "正在完成输出",
+      "stage.done": "已完成",
+      "stage.error": "转换失败",
+      "stage.cancelled": "已取消",
+      "stage.queued": "等待中",
+      "notice.error.pick": "无法打开文件选择器：{message}",
+      "notice.error.folder": "无法打开文件夹选择器：{message}",
+      "notice.error.start": "无法启动转换：{message}",
+      "notice.error.cancel": "无法取消：{message}",
+      "notice.error.network": "无法连接转换服务，插件是否已启用？",
+    };
+
+    const CSS = `
+.ajc-panel, .ajc-panel * { box-sizing: border-box; }
+.ajc-panel { min-height: 100%; height: 100%; overflow: auto; background: var(--dsw-alias-bg-base); color: var(--dsw-alias-label-primary); font: 14px/1.5 system-ui, -apple-system, "Segoe UI", "Microsoft YaHei UI", sans-serif; }
+.ajc-shell { max-width: 1000px; margin: 0 auto; padding: 32px clamp(20px, 4vw, 48px) 64px; }
+.ajc-hero { display: flex; gap: 18px; align-items: center; margin-bottom: 22px; }
+.ajc-hero-icon { width: 58px; height: 58px; flex: 0 0 auto; border-radius: 17px; display: grid; place-items: center; background: var(--dsw-alias-bg-layer-1); border: 1px solid var(--dsw-alias-border-l1); }
+.ajc-hero h1 { margin: 0 0 4px; font-size: clamp(22px, 3vw, 30px); line-height: 1.2; letter-spacing: -.025em; font-weight: 680; }
+.ajc-hero p { margin: 0; color: var(--dsw-alias-label-secondary); font-size: 14px; max-width: 760px; }
+.ajc-notice { display: flex; gap: 11px; align-items: flex-start; padding: 12px 15px; border-radius: 12px; background: var(--dsw-alias-bg-layer-1); border: 1px solid var(--dsw-alias-border-l1); color: var(--dsw-alias-label-secondary); font-size: 13px; margin-bottom: 20px; }
+.ajc-notice svg { flex: 0 0 auto; margin-top: 2px; color: var(--dsw-alias-state-warn-primary); }
+.ajc-alert { margin-bottom: 18px; padding: 11px 14px; border-radius: 10px; border: 1px solid var(--dsw-alias-state-error-primary); background: var(--dsw-alias-bg-layer-1); color: var(--dsw-alias-state-error-primary); display: flex; justify-content: space-between; gap: 12px; align-items: flex-start; }
+.ajc-alert button { border: 0; background: transparent; color: inherit; cursor: pointer; padding: 0 4px; font: inherit; text-decoration: underline; }
+.ajc-card { background: var(--dsw-alias-bg-layer-1); border: 1px solid var(--dsw-alias-border-l1); border-radius: 16px; padding: 20px 22px; margin-bottom: 16px; }
+.ajc-card-head { display: flex; gap: 12px; align-items: center; justify-content: space-between; margin-bottom: 4px; }
+.ajc-card-title { display: flex; align-items: center; gap: 10px; font-weight: 650; font-size: 15px; margin: 0; }
+.ajc-number { width: 24px; height: 24px; border-radius: 8px; display: inline-grid; place-items: center; background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-secondary); font-size: 12px; font-variant-numeric: tabular-nums; font-weight: 650; }
+.ajc-hint { margin: 6px 0 14px 34px; color: var(--dsw-alias-label-secondary); font-size: 13px; }
+.ajc-actions { display: flex; flex-wrap: wrap; gap: 9px; align-items: center; }
+.ajc-btn { appearance: none; border: 1px solid var(--dsw-alias-border-l2); border-radius: 9px; min-height: 36px; padding: 7px 13px; background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-primary); font: inherit; font-weight: 550; display: inline-flex; align-items: center; justify-content: center; gap: 7px; cursor: pointer; transition: filter .14s, opacity .14s, transform .08s; }
+.ajc-btn:hover:not(:disabled) { filter: brightness(1.08); }
+.ajc-btn:active:not(:disabled) { transform: translateY(1px); }
+.ajc-btn:focus-visible, .ajc-link:focus-visible, .ajc-file-remove:focus-visible, .ajc-text-input:focus-visible, .ajc-side-action:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 2px; }
+.ajc-btn:disabled { opacity: .48; cursor: not-allowed; }
+.ajc-btn.primary { background: var(--dsw-alias-brand-primary); color: var(--dsw-alias-bg-base); border-color: transparent; }
+.ajc-btn.danger { color: var(--dsw-alias-state-error-primary); border-color: var(--dsw-alias-state-error-primary); }
+.ajc-btn.ghost { background: transparent; border-color: transparent; color: var(--dsw-alias-label-secondary); padding-inline: 9px; }
+.ajc-btn.small { min-height: 30px; font-size: 12.5px; padding: 4px 9px; border-radius: 7px; }
+.ajc-empty { border: 1px dashed var(--dsw-alias-border-l2); border-radius: 12px; padding: 24px 16px; text-align: center; color: var(--dsw-alias-label-secondary); margin-top: 14px; }
+.ajc-empty strong { display: block; color: var(--dsw-alias-label-primary); font-weight: 600; margin: 7px 0 3px; }
+.ajc-empty span { font-size: 13px; }
+.ajc-filelist { list-style: none; padding: 0; margin: 14px 0 0; border: 1px solid var(--dsw-alias-border-l1); border-radius: 12px; overflow: hidden; }
+.ajc-file { display: flex; align-items: center; gap: 11px; padding: 10px 12px; min-width: 0; }
+.ajc-file + .ajc-file { border-top: 1px solid var(--dsw-alias-border-l1); }
+.ajc-file-icon { width: 30px; height: 30px; flex: 0 0 auto; display: grid; place-items: center; border-radius: 9px; background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-brand-primary); }
+.ajc-file-main { flex: 1 1 auto; min-width: 0; }
+.ajc-file-name { display: block; font-weight: 550; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ajc-file-path { display: block; color: var(--dsw-alias-label-secondary); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left; }
+.ajc-file-remove { flex: 0 0 auto; display: grid; place-items: center; width: 30px; height: 30px; border: 0; background: transparent; color: var(--dsw-alias-label-secondary); border-radius: 8px; cursor: pointer; }
+.ajc-file-remove:hover:not(:disabled) { background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-state-error-primary); }
+.ajc-file-remove:disabled { opacity: .35; cursor: not-allowed; }
+.ajc-output-row { display: flex; flex-wrap: wrap; gap: 8px; margin-left: 34px; }
+.ajc-text-input { flex: 1 1 320px; min-width: 0; height: 36px; border-radius: 9px; border: 1px solid var(--dsw-alias-border-l2); background: var(--dsw-alias-bg-base); color: var(--dsw-alias-label-primary); padding: 0 11px; font: inherit; }
+.ajc-text-input::placeholder { color: var(--dsw-alias-label-secondary); opacity: .85; }
+.ajc-text-input:disabled { opacity: .55; }
+.ajc-output-hint { margin: 9px 0 0 34px; color: var(--dsw-alias-label-secondary); font-size: 12.5px; }
+.ajc-runbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px; padding-top: 2px; }
+.ajc-runbar-note { color: var(--dsw-alias-label-secondary); font-size: 13px; display: flex; align-items: center; gap: 8px; }
+.ajc-runbar-actions { display: flex; gap: 9px; align-items: center; }
+.ajc-btn.run { min-width: 172px; min-height: 40px; font-weight: 650; }
+.ajc-spin { animation: ajc-spin 1.15s linear infinite; transform-origin: 50% 50%; }
+@keyframes ajc-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .ajc-spin { animation-duration: 2.8s; } .ajc-btn, .ajc-progress-fill { transition: none !important; } }
+.ajc-card.job { padding-bottom: 12px; }
+.ajc-job-summary { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 2px 0 0 34px; color: var(--dsw-alias-label-secondary); font-size: 12.5px; }
+.ajc-badge { display: inline-flex; align-items: center; gap: 5px; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--dsw-alias-border-l2); font-size: 11.5px; font-weight: 600; white-space: nowrap; }
+.ajc-badge.running { color: var(--dsw-alias-brand-primary); border-color: var(--dsw-alias-brand-primary); }
+.ajc-badge.completed, .ajc-badge.done { color: var(--dsw-alias-state-success-primary); border-color: var(--dsw-alias-state-success-primary); }
+.ajc-badge.failed, .ajc-badge.error { color: var(--dsw-alias-state-error-primary); border-color: var(--dsw-alias-state-error-primary); }
+.ajc-badge.partial, .ajc-badge.cancelled { color: var(--dsw-alias-state-warn-primary); border-color: var(--dsw-alias-state-warn-primary); }
+.ajc-badge.queued { color: var(--dsw-alias-label-secondary); }
+.ajc-overall { margin: 15px 0 16px; }
+.ajc-overall-head { display: flex; justify-content: space-between; gap: 12px; font-size: 12.5px; color: var(--dsw-alias-label-secondary); margin-bottom: 6px; }
+.ajc-overall-head strong { color: var(--dsw-alias-label-primary); font-weight: 600; }
+.ajc-progress { height: 6px; border-radius: 99px; background: var(--dsw-alias-bg-layer-2); overflow: hidden; }
+.ajc-progress-fill { height: 100%; border-radius: inherit; background: var(--dsw-alias-brand-primary); transition: width .35s ease; }
+.ajc-progress-fill.success { background: var(--dsw-alias-state-success-primary); }
+.ajc-progress-fill.error { background: var(--dsw-alias-state-error-primary); }
+.ajc-progress-fill.warn { background: var(--dsw-alias-state-warn-primary); }
+.ajc-job-list { list-style: none; padding: 0; margin: 0; border-top: 1px solid var(--dsw-alias-border-l1); }
+.ajc-job-item { padding: 14px 0 13px; }
+.ajc-job-item + .ajc-job-item { border-top: 1px solid var(--dsw-alias-border-l1); }
+.ajc-job-row { display: flex; gap: 11px; align-items: flex-start; }
+.ajc-item-status { flex: 0 0 auto; width: 26px; height: 26px; border-radius: 8px; display: grid; place-items: center; background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-secondary); margin-top: 1px; }
+.ajc-item-status.done { color: var(--dsw-alias-state-success-primary); }
+.ajc-item-status.error { color: var(--dsw-alias-state-error-primary); }
+.ajc-item-status.running { color: var(--dsw-alias-brand-primary); }
+.ajc-item-status.cancelled { color: var(--dsw-alias-state-warn-primary); }
+.ajc-item-main { flex: 1; min-width: 0; }
+.ajc-item-top { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.ajc-item-name { font-weight: 600; overflow-wrap: anywhere; }
+.ajc-item-meta { font-size: 12px; color: var(--dsw-alias-label-secondary); flex: 0 0 auto; }
+.ajc-item-detail { margin-top: 2px; font-size: 12.5px; color: var(--dsw-alias-label-secondary); overflow-wrap: anywhere; }
+.ajc-item-detail.error { color: var(--dsw-alias-state-error-primary); }
+.ajc-item-progress { margin-top: 8px; }
+.ajc-item-output { margin-top: 5px; font-size: 12px; color: var(--dsw-alias-label-secondary); overflow-wrap: anywhere; }
+.ajc-item-output strong { color: var(--dsw-alias-label-primary); font-weight: 550; }
+.ajc-job-empty { margin: 10px 0 2px 34px; color: var(--dsw-alias-label-secondary); font-size: 13px; }
+.ajc-footnote { color: var(--dsw-alias-label-secondary); font-size: 12px; text-align: center; margin-top: 22px; }
+.ajc-side-action { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 8px; border-radius: 8px; border: 0; background: transparent; color: var(--dsw-alias-label-secondary); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
+.ajc-side-action:hover { background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-primary); }
+.ajc-side-action.rail { width: 28px; padding: 0; justify-content: center; }
+@media (max-width: 650px) {
+  .ajc-shell { padding: 22px 14px 44px; }
+  .ajc-card { padding: 16px; border-radius: 14px; }
+  .ajc-hero { align-items: flex-start; gap: 13px; }
+  .ajc-hero-icon { width: 46px; height: 46px; border-radius: 13px; }
+  .ajc-hint, .ajc-output-hint { margin-left: 0; }
+  .ajc-output-row { margin-left: 0; }
+  .ajc-job-summary { margin-left: 0; }
+  .ajc-runbar { align-items: stretch; }
+  .ajc-runbar-actions, .ajc-btn.run { width: 100%; }
+  .ajc-runbar-actions .ajc-btn { flex: 1; }
+}
+`;
+
+    function Icon({ name, size = 18, className, strokeWidth = 1.8 }) {
+      const common = {
+        width: size, height: size, viewBox: "0 0 24 24", fill: "none",
+        stroke: "currentColor", strokeWidth, strokeLinecap: "round", strokeLinejoin: "round",
+        "aria-hidden": true, className,
+      };
+      if (name === "wave") return h("svg", { ...common, viewBox: "0 0 36 36", width: size, height: size },
+        h("defs", null, h("linearGradient", { id: "ajc-wave-grad", x1: "4", y1: "6", x2: "32", y2: "30", gradientUnits: "userSpaceOnUse" },
+          h("stop", { offset: "0", stopColor: "#36b6c9" }), h("stop", { offset: "1", stopColor: "#6b6ff1" }))),
+        h("path", { d: "M18 4.5L29 9v9.2c0 6.3-4.5 10.3-11 13.3-6.5-3-11-7-11-13.3V9l11-4.5Z", fill: "url(#ajc-wave-grad)", opacity: .16, stroke: "none" }),
+        h("path", { d: "M18 17v0M14.3 14v6M10.7 11.7v10.6M22.1 13v8M25.7 15.6v3", stroke: "url(#ajc-wave-grad)", strokeWidth: 2.5 }),
+        h("path", { d: "M10 6.7L18 3l8 3.7", stroke: "#6b6ff1", strokeWidth: 1.6, opacity: .75 }));
+      const paths = {
+        plus: h("path", { d: "M12 5v14M5 12h14" }),
+        music: h("g", null, h("path", { d: "M9 18V6l10-2v12" }), h("circle", { cx: 6.5, cy: 18, r: 2.5 }), h("circle", { cx: 16.5, cy: 16, r: 2.5 })),
+        x: h("path", { d: "m7 7 10 10M17 7 7 17" }),
+        folder: h("path", { d: "M3.5 7.5a2 2 0 0 1 2-2h4l2 2.3h7a2 2 0 0 1 2 2v7.7a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2V7.5Z" }),
+        info: h("g", null, h("circle", { cx: 12, cy: 12, r: 9 }), h("path", { d: "M12 11v5M12 7.7v.2" })),
+        check: h("path", { d: "m5 12.5 4.5 4.5L19 7.5" }),
+        alert: h("g", null, h("path", { d: "M12 4 3.5 19h17L12 4Z" }), h("path", { d: "M12 9.5v4.3M12 16.4v.2" })),
+        spinner: h("path", { d: "M12 3a9 9 0 1 0 9 9", strokeWidth: 2.4 }),
+        dash: h("path", { d: "M6 12h12" }),
+        clock: h("g", null, h("circle", { cx: 12, cy: 12, r: 8.5 }), h("path", { d: "M12 7.5V12l3 2" })),
+        trash: h("g", null, h("path", { d: "M5 7h14M9 7V4.5h6V7M7 7l.8 12h8.4L17 7M10 10.5v5M14 10.5v5" })),
+        refresh: h("path", { d: "M19 8V4m0 0h-4m4 0-3.2 3.2A7.5 7.5 0 1 0 19.3 14" }),
+      };
+      return h("svg", common, paths[name] || paths.info);
+    }
+
+    function useLocale(ctx) {
+      const [, rerender] = useReducer((x) => x + 1, 0);
+      useEffect(() => ctx.locale.subscribe(rerender), [ctx]);
+      return ctx.locale.bind("audioJoc");
+    }
+
+    async function request(ctx, pathname, options = {}) {
+      let response;
+      try {
+        response = await fetch(API + pathname, {
+          credentials: "same-origin",
+          ...options,
+          headers: { "accept": "application/json", ...(options.body ? { "content-type": "application/json" } : {}), ...(options.headers || {}) },
+        });
+      } catch {
+        const err = new Error(ctx.locale.bind("audioJoc")("notice.error.network"));
+        err.network = true;
+        throw err;
+      }
+      let data = null;
+      try { data = await response.json(); } catch {}
+      if (!response.ok) throw new Error(data && data.error ? data.error : `HTTP ${response.status}`);
+      return data;
+    }
+
+    function formatSize(bytes) {
+      if (!Number.isFinite(bytes)) return "";
+      return (bytes / 1048576).toFixed(bytes >= 10485760 ? 0 : 1);
+    }
+
+    function formatDuration(ms) {
+      if (!Number.isFinite(ms) || ms <= 0) return "";
+      const s = Math.round(ms / 1000);
+      return s >= 60 ? `${Math.floor(s / 60)}m ${s % 60}s` : `${s}s`;
+    }
+
+    function SidebarAction({ ctx, wide }) {
+      const t = useLocale(ctx);
+      return h("button", {
+        type: "button", className: "ajc-side-action" + (wide === false ? " rail" : ""), title: t("open"), "aria-label": t("open"),
+        onClick: () => ctx.layout.selectPanel(PANEL_ID),
+      }, h("span", { style: { display: "inline-flex" } }, h(Icon, { name: "wave", size: 18 })), wide === false ? null : "JOC");
+    }
+
+    function JobItem({ item, t }) {
+      const statusText = t("item." + item.status);
+      let statusIcon = "clock";
+      if (item.status === "running") statusIcon = "spinner";
+      if (item.status === "done") statusIcon = "check";
+      if (item.status === "error") statusIcon = "alert";
+      if (item.status === "cancelled") statusIcon = "dash";
+      const showProgress = item.status === "running";
+      const percent = Math.max(0, Math.min(100, item.progress || 0));
+      let detail = t("stage." + (item.stage || item.status));
+      let detailClass = "ajc-item-detail";
+      if (item.status === "error") { detail = `${t("item.error")}：${item.message || t("stage.error")}`; detailClass += " error"; }
+      else if (item.status === "done") detail = t("item.done") + (item.durationMs ? ` · ${formatDuration(item.durationMs)}` : "");
+      else if (item.status === "cancelled") detail = t("item.cancelled");
+      else if (item.status === "running") detail = `${detail} · ${Math.round(percent)}%`;
+      else detail = t("item.queued");
+      return h("li", { className: "ajc-job-item" },
+        h("div", { className: "ajc-job-row" },
+          h("div", { className: `ajc-item-status ${item.status}`, title: statusText },
+            h(Icon, { name: statusIcon, size: item.status === "running" ? 17 : 16, className: item.status === "running" ? "ajc-spin" : "" })),
+          h("div", { className: "ajc-item-main" },
+            h("div", { className: "ajc-item-top" },
+              h("span", { className: "ajc-item-name" }, item.name),
+              h("span", { className: "ajc-item-meta" }, t("item.size", { size: formatSize(item.size) }))),
+            h("div", { className: detailClass }, detail),
+            showProgress ? h("div", { className: "ajc-item-progress" },
+              h("div", { className: "ajc-progress", role: "progressbar", "aria-label": t("job.current", { name: item.name }), "aria-valuemin": 0, "aria-valuemax": 100, "aria-valuenow": Math.round(percent) },
+                h("div", { className: "ajc-progress-fill", style: { width: `${percent}%` } }))) : null,
+            item.status === "done" ? h("div", { className: "ajc-item-output" }, h("strong", null, t("item.saved")), " ", item.output) : null)));
+    }
+
+    function JobCard({ job, t }) {
+      if (!job) return h("section", { className: "ajc-card job", "aria-label": t("job.title") },
+        h("div", { className: "ajc-card-head" }, h("h2", { className: "ajc-card-title" }, h("span", { className: "ajc-number" }, "3"), t("job.title")),
+          h("span", { className: "ajc-badge queued" }, t("job.idle"))),
+        h("p", { className: "ajc-job-empty" }, t("job.empty")));
+      const active = job.items.find((x) => x.status === "running");
+      const running = job.status === "running";
+      const tone = job.status === "completed" ? "success" : job.status === "failed" ? "error" : job.status === "partial" || job.status === "cancelled" ? "warn" : "";
+      return h("section", { className: "ajc-card job", "aria-label": t("job.title") },
+        h("div", { className: "ajc-card-head" },
+          h("h2", { className: "ajc-card-title" }, h("span", { className: "ajc-number" }, "3"), t("job.title")),
+          h("span", { className: `ajc-badge ${job.status}` }, running ? h(Icon, { name: "spinner", size: 12, className: "ajc-spin" }) : null, t("job.status." + job.status))),
+        h("div", { className: "ajc-job-summary", "aria-live": "polite" },
+          h("span", null, t("job.overall", { settled: job.settled, total: job.total })),
+          job.completed ? h("span", null, "· " + t("job.doneCount", { done: job.completed })) : null,
+          job.failed ? h("span", null, "· " + t("job.failCount", { failed: job.failed })) : null,
+          job.cancelled ? h("span", null, "· " + t("job.cancelCount", { n: job.cancelled })) : null),
+        h("div", { className: "ajc-overall" },
+          h("div", { className: "ajc-overall-head" },
+            h("strong", null, running && active ? t("job.current", { name: active.name }) : t("job.overall", { settled: job.settled, total: job.total })),
+            h("span", { style: { fontVariantNumeric: "tabular-nums" } }, `${Math.round(job.overallProgress)}%`)),
+          h("div", { className: "ajc-progress", role: "progressbar", "aria-label": t("job.progressLabel"), "aria-valuemin": 0, "aria-valuemax": 100, "aria-valuenow": Math.round(job.overallProgress) },
+            h("div", { className: `ajc-progress-fill ${tone}`, style: { width: `${job.overallProgress}%` } }))),
+        h("ul", { className: "ajc-job-list" }, job.items.map((item) => h(JobItem, { key: item.id, item, t }))));
+    }
+
+    function Panel({ ctx }) {
+      const t = useLocale(ctx);
+      const [files, setFiles] = useState([]);
+      const [outputDir, setOutputDir] = useState("");
+      const [job, setJob] = useState(null);
+      const [picking, setPicking] = useState(false);
+      const [pickingDir, setPickingDir] = useState(false);
+      const [starting, setStarting] = useState(false);
+      const [cancelling, setCancelling] = useState(false);
+      const [error, setError] = useState("");
+      const jobRef = useRef(null);
+      jobRef.current = job;
+
+      useEffect(() => {
+        let alive = true;
+        request(ctx, "/jobs/current").then((data) => { if (alive && data && data.job) setJob(data.job); }).catch(() => {});
+        return () => { alive = false; };
+      }, [ctx]);
+
+      useEffect(() => {
+        if (!job || job.status !== "running") return undefined;
+        let alive = true;
+        let timer = null;
+        const tick = async () => {
+          try {
+            const data = await request(ctx, "/jobs/current");
+            if (!alive) return;
+            if (data.job && data.job.id === job.id) setJob(data.job);
+          } catch (e) {
+            if (alive && e.network) setError(e.message);
+          }
+          if (alive) timer = window.setTimeout(tick, 600);
+        };
+        timer = window.setTimeout(tick, 450);
+        return () => { alive = false; if (timer) window.clearTimeout(timer); };
+      }, [ctx, job && job.id, job && job.status]);
+
+      const running = Boolean(job && job.status === "running");
+      const locked = running || starting;
+      const addFiles = useCallback(async () => {
+        setError("");
+        setPicking(true);
+        try {
+          const locale = ctx.locale.getLocale().active;
+          const data = await request(ctx, "/pick-files", { method: "POST", body: JSON.stringify({ locale }) });
+          if (data.paths && data.paths.length) {
+            setFiles((previous) => {
+              const seen = new Set(previous.map((p) => p.toLowerCase()));
+              const next = [...previous];
+              for (const p of data.paths) {
+                const key = p.toLowerCase();
+                if (!seen.has(key)) { seen.add(key); next.push(p); }
+              }
+              return next;
+            });
+          }
+        } catch (e) { setError(t("notice.error.pick", { message: e.message })); }
+        finally { setPicking(false); }
+      }, [ctx, t]);
+
+      const chooseFolder = useCallback(async () => {
+        setError("");
+        setPickingDir(true);
+        try {
+          if (!ctx.uiWorkspace || typeof ctx.uiWorkspace.pickDirectory !== "function") throw new Error("directory picker unavailable");
+          const picked = await ctx.uiWorkspace.pickDirectory();
+          if (picked) setOutputDir(picked);
+        } catch (e) { setError(t("notice.error.folder", { message: e.message })); }
+        finally { setPickingDir(false); }
+      }, [ctx, t]);
+
+      const start = useCallback(async () => {
+        if (!files.length || locked) return;
+        setError("");
+        setStarting(true);
+        try {
+          const data = await request(ctx, "/jobs", { method: "POST", body: JSON.stringify({ inputs: files, outputDir: outputDir.trim() || null }) });
+          if (data && data.job) setJob(data.job);
+        } catch (e) { setError(t("notice.error.start", { message: e.message })); }
+        finally { setStarting(false); }
+      }, [ctx, files, outputDir, locked, t]);
+
+      const cancel = useCallback(async () => {
+        if (!running) return;
+        setError("");
+        setCancelling(true);
+        try {
+          const data = await request(ctx, "/jobs/cancel", { method: "POST" });
+          if (data && data.job) setJob(data.job);
+        } catch (e) { setError(t("notice.error.cancel", { message: e.message })); }
+        finally { setCancelling(false); }
+      }, [ctx, running, t]);
+
+      return h("div", { className: "ajc-panel" },
+        h("div", { className: "ajc-shell" },
+          h("header", { className: "ajc-hero" },
+            h("div", { className: "ajc-hero-icon" }, h(Icon, { name: "wave", size: 38 })),
+            h("div", null, h("h1", null, t("title")), h("p", null, t("subtitle")))),
+          h("div", { className: "ajc-notice" }, h(Icon, { name: "info", size: 17 }), h("span", null, t("notice"))),
+          error ? h("div", { className: "ajc-alert", role: "alert" }, h("span", null, error), h("button", { type: "button", onClick: () => setError("") }, t("dismiss"))) : null,
+          h("section", { className: "ajc-card", "aria-labelledby": "ajc-select-title" },
+            h("div", { className: "ajc-card-head" },
+              h("h2", { className: "ajc-card-title", id: "ajc-select-title" }, h("span", { className: "ajc-number" }, "1"), t("step.select")),
+              files.length ? h("span", { className: "ajc-badge queued" }, t("count", { n: files.length })) : null),
+            h("p", { className: "ajc-hint" }, t("step.select.hint")),
+            h("div", { className: "ajc-actions" },
+              h("button", { type: "button", className: "ajc-btn primary", onClick: addFiles, disabled: locked || picking, "aria-busy": picking },
+                h(Icon, { name: picking ? "spinner" : "plus", size: 17, className: picking ? "ajc-spin" : "" }), picking ? t("adding") : t("add")),
+              files.length ? h("button", { type: "button", className: "ajc-btn ghost small", disabled: locked || picking, onClick: () => setFiles([]) },
+                h(Icon, { name: "trash", size: 15 }), t("clear")) : null),
+            files.length === 0 ? h("div", { className: "ajc-empty" },
+              h(Icon, { name: "music", size: 27 }),
+              h("strong", null, t("empty.title")), h("span", null, t("empty.body"))) :
+              h("ul", { className: "ajc-filelist", "aria-label": t("step.select") }, files.map((file, index) => {
+                const parts = file.split(/[\\/]/);
+                const name = parts[parts.length - 1] || file;
+                return h("li", { className: "ajc-file", key: file.toLowerCase() },
+                  h("span", { className: "ajc-file-icon" }, h(Icon, { name: "music", size: 16 })),
+                  h("span", { className: "ajc-file-main" }, h("span", { className: "ajc-file-name", title: name }, name), h("span", { className: "ajc-file-path", title: file }, file)),
+                  h("button", { type: "button", className: "ajc-file-remove", disabled: locked, title: t("remove", { name }), "aria-label": t("remove", { name }),
+                    onClick: () => setFiles((previous) => previous.filter((_, i) => i !== index)) }, h(Icon, { name: "x", size: 16 })));
+              }))),
+          h("section", { className: "ajc-card", "aria-labelledby": "ajc-output-title" },
+            h("div", { className: "ajc-card-head" }, h("h2", { className: "ajc-card-title", id: "ajc-output-title" }, h("span", { className: "ajc-number" }, "2"), t("step.output"))),
+            h("p", { className: "ajc-hint" }, t("output.hint")),
+            h("div", { className: "ajc-output-row" },
+              h("input", { className: "ajc-text-input", type: "text", value: outputDir, disabled: locked, spellCheck: false,
+                placeholder: t("output.placeholder"), "aria-label": t("step.output"), onChange: (e) => setOutputDir(e.target.value) }),
+              h("button", { type: "button", className: "ajc-btn", onClick: chooseFolder, disabled: locked || pickingDir, "aria-busy": pickingDir },
+                h(Icon, { name: pickingDir ? "spinner" : "folder", size: 17, className: pickingDir ? "ajc-spin" : "" }), pickingDir ? t("choosingFolder") : t("chooseFolder")),
+              outputDir ? h("button", { type: "button", className: "ajc-btn ghost small", onClick: () => setOutputDir(""), disabled: locked }, t("useSource")) : null)),
+          h("div", { className: "ajc-runbar" },
+            h("div", { className: "ajc-runbar-note" }, h(Icon, { name: "wave", size: 20 }),
+              files.length ? t("step.run") + ` · ${t("count", { n: files.length })}` : t("step.run")),
+            h("div", { className: "ajc-runbar-actions" },
+              running ? h("button", { type: "button", className: "ajc-btn danger", onClick: cancel, disabled: cancelling, "aria-busy": cancelling },
+                h(Icon, { name: cancelling ? "spinner" : "x", size: 16, className: cancelling ? "ajc-spin" : "" }), cancelling ? t("cancelling") : t("cancel")) : null,
+              h("button", { type: "button", className: "ajc-btn primary run", onClick: start, disabled: !files.length || locked, "aria-busy": starting },
+                h(Icon, { name: starting ? "spinner" : job && job.status !== "running" ? "refresh" : "wave", size: 18, className: starting ? "ajc-spin" : "" }),
+                starting ? t("starting") : job && job.status !== "running" ? t("rerun") : t("convert")))),
+          h(JobCard, { job, t }),
+          h("div", { className: "ajc-footnote" }, "E‑AC‑3 JOC · 48 kHz · 12 objects + LFE")));
+    }
+
+    return {
+      inject: ["slots", "locale", "layout", "uiWorkspace"],
+      apply(ctx) {
+        ctx.effect(() => {
+          const style = document.createElement("style");
+          style.setAttribute("data-audio-joc-converter", "styles");
+          style.textContent = CSS;
+          document.head.appendChild(style);
+          return () => style.remove();
+        });
+        ctx.effect(() => {
+          const disposers = [
+            ctx.locale.register("audioJoc", "en", EN),
+            ctx.locale.register("audioJoc", "zh", ZH),
+            ctx.locale.register("audioJoc", "zh-CN", ZH),
+          ];
+          return () => disposers.forEach((dispose) => dispose());
+        });
+        ctx.slots.inject("main", () => ctx.slots.register({ name: "main", key: PANEL_ID }, () => h(Panel, { ctx })));
+        ctx.slots.inject("sidebar.footer.action", () => ctx.slots.register({ name: "sidebar.footer.action", id: "audio-joc-converter", order: 20 }, (props) => h(SidebarAction, { ctx, wide: props && props.wide })));
+      },
+    };
+  },
+});

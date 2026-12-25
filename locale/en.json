@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Audio JOC converter",
+    "description": "Batch-convert multiple music files into object-coded E-AC-3 JOC (.ec3) streams. Output goes beside each source by default, or to a chosen folder, with per-file progress and duplicate-safe names.",
+    "detail": "docs/DETAIL.md"
+  }
+}

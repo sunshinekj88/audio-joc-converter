@@ -1,0 +1,3 @@
+- insert:
+    - id: audio-joc-converter
+      name: '@local/audio-joc-converter'
