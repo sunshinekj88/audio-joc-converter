@@ -16,6 +16,8 @@ window.__ModuleLoader__.load({
       "step.select.hint": "MP3, FLAC, WAV, M4A, AAC, OGG, OPUS and other formats that FFmpeg can decode. Select several at once.",
       "add": "Add music files",
       "adding": "Waiting for file picker…",
+      "chooseSourceFolder": "Choose folder",
+      "choosingSourceFolder": "Scanning folder…",
       "clear": "Clear",
       "dismiss": "Dismiss",
       "empty.title": "No files selected yet",
@@ -97,6 +99,10 @@ window.__ModuleLoader__.load({
       "stage.queued": "Waiting",
       "notice.error.pick": "Could not open the file picker: {message}",
       "notice.error.folder": "Could not open the folder picker: {message}",
+      "notice.error.scanFolder": "Could not scan the selected folder: {message}",
+      "notice.folder.none": "No supported audio files were found in the selected folder or its subfolders.",
+      "notice.folder.result": "Folder scan complete (including subfolders). Newly added: {added}; already in the list: {duplicate}.",
+      "notice.folder.resultSkipped": "Folder scan complete (including subfolders). Newly added: {added}; already in the list: {duplicate}. Warning: unreadable subfolders: {skipped}; some files may be missing.",
       "notice.error.start": "Could not start conversion: {message}",
       "notice.error.cancel": "Could not cancel: {message}",
       "notice.error.network": "Cannot reach the converter service. Is the plugin enabled?",
@@ -110,6 +116,8 @@ window.__ModuleLoader__.load({
       "step.select.hint": "支持 MP3、FLAC、WAV、M4A、AAC、OGG、OPUS 等 FFmpeg 可解码格式，可一次多选。",
       "add": "添加音乐文件",
       "adding": "等待文件选择…",
+      "chooseSourceFolder": "选择文件夹",
+      "choosingSourceFolder": "正在扫描文件夹…",
       "clear": "清空",
       "dismiss": "关闭",
       "empty.title": "还没有选择文件",
@@ -191,6 +199,10 @@ window.__ModuleLoader__.load({
       "stage.queued": "等待中",
       "notice.error.pick": "无法打开文件选择器：{message}",
       "notice.error.folder": "无法打开文件夹选择器：{message}",
+      "notice.error.scanFolder": "无法扫描所选文件夹：{message}",
+      "notice.folder.none": "所选文件夹及其子文件夹中没有找到支持的音频文件。",
+      "notice.folder.result": "文件夹扫描完成（含子文件夹）：新增 {added} 个，已在列表中 {duplicate} 个。",
+      "notice.folder.resultSkipped": "文件夹扫描完成（含子文件夹）：新增 {added} 个，已在列表中 {duplicate} 个。注意：有 {skipped} 个子文件夹无法读取，可能遗漏部分文件。",
       "notice.error.start": "无法启动转换：{message}",
       "notice.error.cancel": "无法取消：{message}",
       "notice.error.network": "无法连接转换服务，插件是否已启用？",
@@ -214,6 +226,10 @@ window.__ModuleLoader__.load({
 .ajc-number { width: 24px; height: 24px; border-radius: 8px; display: inline-grid; place-items: center; background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-secondary); font-size: 12px; font-variant-numeric: tabular-nums; font-weight: 650; }
 .ajc-hint { margin: 6px 0 14px 34px; color: var(--dsw-alias-label-secondary); font-size: 13px; }
 .ajc-actions { display: flex; flex-wrap: wrap; gap: 9px; align-items: center; }
+.ajc-folder-feedback { margin-top: 11px; padding: 8px 11px; border-radius: 9px; background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-secondary); display: flex; align-items: flex-start; gap: 7px; font-size: 12.5px; line-height: 1.5; }
+.ajc-folder-feedback svg { flex: 0 0 auto; margin-top: 2px; color: var(--dsw-alias-brand-primary); }
+.ajc-folder-feedback.warning { border: 1px solid var(--dsw-alias-state-warn-primary); color: var(--dsw-alias-label-primary); }
+.ajc-folder-feedback.warning svg { color: var(--dsw-alias-state-warn-primary); }
 .ajc-btn { appearance: none; border: 1px solid var(--dsw-alias-border-l2); border-radius: 9px; min-height: 36px; padding: 7px 13px; background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-primary); font: inherit; font-weight: 550; display: inline-flex; align-items: center; justify-content: center; gap: 7px; cursor: pointer; transition: filter .14s, opacity .14s, transform .08s; }
 .ajc-btn:hover:not(:disabled) { filter: brightness(1.08); }
 .ajc-btn:active:not(:disabled) { transform: translateY(1px); }
@@ -513,10 +529,12 @@ window.__ModuleLoader__.load({
       const [overwrite, setOverwrite] = useState(true);
       const [job, setJob] = useState(null);
       const [picking, setPicking] = useState(false);
+      const [pickingFolder, setPickingFolder] = useState(false);
       const [pickingDir, setPickingDir] = useState(false);
       const [starting, setStarting] = useState(false);
       const [cancelling, setCancelling] = useState(false);
       const [error, setError] = useState("");
+      const [folderNotice, setFolderNotice] = useState(null);
       const [previewUrl, setPreviewUrl] = useState("");
       const [previewKey, setPreviewKey] = useState("");
       const [previewLoadingKey, setPreviewLoadingKey] = useState("");
@@ -587,7 +605,7 @@ window.__ModuleLoader__.load({
       }, []);
 
       const running = Boolean(job && job.status === "running");
-      const locked = running || starting;
+      const locked = running || starting || picking || pickingFolder || pickingDir;
 
       const stopPreview = useCallback(() => {
         previewRequestRef.current += 1;
@@ -666,6 +684,7 @@ window.__ModuleLoader__.load({
 
       const addFiles = useCallback(async () => {
         setError("");
+        setFolderNotice(null);
         setPicking(true);
         try {
           const locale = ctx.locale.getLocale().active;
@@ -685,6 +704,35 @@ window.__ModuleLoader__.load({
         finally { setPicking(false); }
       }, [ctx, t]);
 
+      const chooseSourceFolder = useCallback(async () => {
+        setError("");
+        setFolderNotice(null);
+        setPickingFolder(true);
+        try {
+          if (!ctx.uiWorkspace || typeof ctx.uiWorkspace.pickDirectory !== "function") throw new Error("directory picker unavailable");
+          const folder = await ctx.uiWorkspace.pickDirectory();
+          if (!folder) return;
+          const data = await request(ctx, "/scan-folder", { method: "POST", body: JSON.stringify({ folder }) });
+          const paths = data && Array.isArray(data.paths) ? data.paths : [];
+          if (!paths.length) { setFolderNotice({ text: t("notice.folder.none"), warning: false }); return; }
+          const seen = new Set(files.map((p) => p.toLowerCase()));
+          const next = [...files];
+          let added = 0;
+          let duplicate = 0;
+          for (const p of paths) {
+            const key = p.toLowerCase();
+            if (seen.has(key)) { duplicate++; continue; }
+            seen.add(key);
+            next.push(p);
+            added++;
+          }
+          if (added) setFiles(next);
+          const skipped = Number(data.skippedDirectories) || 0;
+          setFolderNotice({ text: t(skipped ? "notice.folder.resultSkipped" : "notice.folder.result", { added, duplicate, skipped }), warning: skipped > 0 });
+        } catch (e) { setError(t("notice.error.scanFolder", { message: e.message || String(e) })); }
+        finally { setPickingFolder(false); }
+      }, [ctx, files, t]);
+
       const chooseFolder = useCallback(async () => {
         setError("");
         setPickingDir(true);
@@ -699,6 +747,7 @@ window.__ModuleLoader__.load({
       const start = useCallback(async () => {
         if (!files.length || locked) return;
         setError("");
+        setFolderNotice(null);
         stopPreview();
         setStarting(true);
         try {
@@ -737,10 +786,14 @@ window.__ModuleLoader__.load({
               files.length ? h("span", { className: "ajc-badge queued" }, t("count", { n: files.length })) : null),
             h("p", { className: "ajc-hint" }, t("step.select.hint")),
             h("div", { className: "ajc-actions" },
-              h("button", { type: "button", className: "ajc-btn primary", onClick: addFiles, disabled: locked || picking, "aria-busy": picking },
+              h("button", { type: "button", className: "ajc-btn primary", onClick: addFiles, disabled: locked || picking || pickingFolder, "aria-busy": picking },
                 h(Icon, { name: picking ? "spinner" : "plus", size: 17, className: picking ? "ajc-spin" : "" }), picking ? t("adding") : t("add")),
-              files.length ? h("button", { type: "button", className: "ajc-btn ghost small", disabled: locked || picking, onClick: () => setFiles([]) },
+              h("button", { type: "button", className: "ajc-btn", onClick: chooseSourceFolder, disabled: locked || pickingFolder || picking || pickingDir, "aria-busy": pickingFolder },
+                h(Icon, { name: pickingFolder ? "spinner" : "folder", size: 16, className: pickingFolder ? "ajc-spin" : "" }), pickingFolder ? t("choosingSourceFolder") : t("chooseSourceFolder")),
+              files.length ? h("button", { type: "button", className: "ajc-btn ghost small", disabled: locked || picking || pickingFolder, onClick: () => { setFiles([]); setFolderNotice(null); } },
                 h(Icon, { name: "trash", size: 15 }), t("clear")) : null),
+            folderNotice ? h("div", { className: `ajc-folder-feedback${folderNotice.warning ? " warning" : ""}`, role: "status", "aria-live": "polite" },
+              h(Icon, { name: folderNotice.warning ? "alert" : "check", size: 15 }), h("span", null, folderNotice.text)) : null,
             files.length === 0 ? h("div", { className: "ajc-empty" },
               h(Icon, { name: "music", size: 27 }),
               h("strong", null, t("empty.title")), h("span", null, t("empty.body"))) :
@@ -750,7 +803,7 @@ window.__ModuleLoader__.load({
                 return h("li", { className: "ajc-file", key: file.toLowerCase() },
                   h("span", { className: "ajc-file-icon" }, h(Icon, { name: "music", size: 16 })),
                   h("span", { className: "ajc-file-main" }, h("span", { className: "ajc-file-name", title: name }, name), h("span", { className: "ajc-file-path", title: file }, file)),
-                  h("button", { type: "button", className: "ajc-file-remove", disabled: locked, title: t("remove", { name }), "aria-label": t("remove", { name }),
+                  h("button", { type: "button", className: "ajc-file-remove", disabled: locked || pickingFolder, title: t("remove", { name }), "aria-label": t("remove", { name }),
                     onClick: () => setFiles((previous) => previous.filter((_, i) => i !== index)) }, h(Icon, { name: "x", size: 16 })));
               }))),
           h("section", { className: "ajc-card", "aria-labelledby": "ajc-output-title" },
@@ -759,7 +812,7 @@ window.__ModuleLoader__.load({
             h("div", { className: "ajc-output-row" },
               h("input", { className: "ajc-text-input", type: "text", value: outputDir, disabled: locked, spellCheck: false,
                 placeholder: t("output.placeholder"), "aria-label": t("step.output"), onChange: (e) => setOutputDir(e.target.value) }),
-              h("button", { type: "button", className: "ajc-btn", onClick: chooseFolder, disabled: locked || pickingDir, "aria-busy": pickingDir },
+              h("button", { type: "button", className: "ajc-btn", onClick: chooseFolder, disabled: locked || pickingDir || pickingFolder, "aria-busy": pickingDir },
                 h(Icon, { name: pickingDir ? "spinner" : "folder", size: 17, className: pickingDir ? "ajc-spin" : "" }), pickingDir ? t("choosingFolder") : t("chooseFolder")),
               outputDir ? h("button", { type: "button", className: "ajc-btn ghost small", onClick: () => setOutputDir(""), disabled: locked }, t("useSource")) : null),
             h("div", { className: "ajc-format-section" },

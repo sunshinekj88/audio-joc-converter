@@ -1,9 +1,9 @@
 {
   "name": "@local/audio-joc-converter",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "private": true,
   "type": "module",
-  "description": "Parallel batch-convert music into object-coded E-AC-3 JOC audio as Explorer-visible tagged M4A, Matroska MKA, or raw EC3, with overwrite control and generated-size reporting.",
+  "description": "Parallel unlimited-size batch-convert music from files or whole folders into E-AC-3 JOC audio as Explorer-visible tagged M4A, Matroska MKA, or raw EC3, with overwrite control and generated-size reporting.",
   "exports": {
     ".": "./index.js",
     "./client": "./client.js",

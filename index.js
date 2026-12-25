@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { mkdtemp, readFile, rm, stat, mkdir, access } from "node:fs/promises";
+import { mkdtemp, readFile, readdir, rm, stat, mkdir, access } from "node:fs/promises";
 import { constants as fsConstants } from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -11,8 +11,12 @@ const ENCODER = path.join(PLUGIN_DIR, "bin", "dolby-atmos-encoder.exe");
 const BACKEND = path.join(PLUGIN_DIR, "backend", "convert.py");
 const PYDEPS = path.join(PLUGIN_DIR, "vendor", "pydeps");
 const API_BASE = "/api/audio-joc";
-const MAX_FILES = 100;
 const MAX_CONCURRENT = Math.max(1, typeof os.availableParallelism === "function" ? os.availableParallelism() : (os.cpus()?.length || 1));
+const SUPPORTED_AUDIO_EXTENSIONS = new Set([
+  ".mp3", ".flac", ".wav", ".wave", ".m4a", ".m4b", ".aac", ".ogg", ".oga", ".opus",
+  ".wma", ".ape", ".aiff", ".aif", ".aifc", ".alac", ".mka", ".mp4", ".webm", ".mkv",
+  ".ac3", ".eac3", ".mp2", ".wv", ".spx", ".caf", ".amr", ".tak",
+]);
 
 class ApiError extends Error {
   constructor(status, message) {
@@ -120,9 +124,6 @@ export function createAudioJocService(ctx, config = {}) {
   async function planJobInner(body) {
     if (!body || !Array.isArray(body.inputs) || body.inputs.length === 0) {
       throw new ApiError(400, "请先选择至少一个音乐文件。");
-    }
-    if (body.inputs.length > MAX_FILES) {
-      throw new ApiError(400, `一次最多选择 ${MAX_FILES} 个文件，请分批转换。`);
     }
     const outputDirRaw = typeof body.outputDir === "string" ? body.outputDir.trim() : "";
     if (outputDirRaw && !path.isAbsolute(outputDirRaw)) {
@@ -571,6 +572,42 @@ export function createAudioJocService(ctx, config = {}) {
     return activeJob;
   }
 
+  async function scanAudioFolder(folder) {
+    if (typeof folder !== "string" || !folder.trim() || !path.isAbsolute(folder.trim())) {
+      throw new ApiError(400, "所选文件夹路径无效。");
+    }
+    const root = path.resolve(folder.trim());
+    let info;
+    try { info = await stat(root); } catch { throw new ApiError(400, "所选文件夹不存在或无法访问。"); }
+    if (!info.isDirectory()) throw new ApiError(400, "所选路径不是文件夹。");
+
+    const paths = [];
+    let skippedDirectories = 0;
+    const pending = [root];
+    while (pending.length) {
+      const dir = pending.pop();
+      let entries;
+      try {
+        entries = await readdir(dir, { withFileTypes: true });
+      } catch (error) {
+        if (dir === root) throw new ApiError(400, `无法读取所选文件夹：${error.message}`);
+        skippedDirectories++;
+        continue;
+      }
+      for (const entry of entries) {
+        if (entry.isSymbolicLink()) continue;
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) {
+          pending.push(full);
+        } else if (entry.isFile() && SUPPORTED_AUDIO_EXTENSIONS.has(path.extname(entry.name).toLowerCase())) {
+          paths.push(full);
+        }
+      }
+    }
+    paths.sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" }));
+    return { folder: root, recursive: true, paths, total: paths.length, skippedDirectories };
+  }
+
   function pickFiles(locale = "zh") {
     return new Promise((resolve, reject) => {
       if (dialogOpen) { resolve({ paths: [], busy: true }); return; }
@@ -629,7 +666,7 @@ export function createAudioJocService(ctx, config = {}) {
     try {
       if (route === `${API_BASE}/health`) {
         if (request.method !== "GET") return json({ error: "Method not allowed" }, 405);
-        return json({ ok: true, version: "1.4.0", api: API_BASE, maxFiles: MAX_FILES, maxConcurrent: MAX_CONCURRENT, overwriteDefault: true, maxDurationSeconds: 600 });
+        return json({ ok: true, version: "1.5.0", api: API_BASE, maxConcurrent: MAX_CONCURRENT, overwriteDefault: true, folderScan: true, maxDurationSeconds: 600 });
       }
       if (route === `${API_BASE}/pick-files`) {
         if (request.method !== "POST") return json({ error: "Method not allowed" }, 405);
@@ -637,6 +674,12 @@ export function createAudioJocService(ctx, config = {}) {
         try { const body = await request.json(); locale = body && typeof body.locale === "string" ? body.locale : locale; } catch {}
         try { const picked = await pickFiles(locale); return json(picked); }
         catch (error) { return json({ error: `无法打开文件选择器：${error.message}` }, 500); }
+      }
+      if (route === `${API_BASE}/scan-folder`) {
+        if (request.method !== "POST") return json({ error: "Method not allowed" }, 405);
+        let body;
+        try { body = await request.json(); } catch { return json({ error: "请求格式无效" }, 400); }
+        return json(await scanAudioFolder(body && body.folder));
       }
       if (route === `${API_BASE}/playback`) {
         if (request.method === "POST") {
@@ -665,7 +708,6 @@ export function createAudioJocService(ctx, config = {}) {
         return json({ ok: true });
       }
       if (route === `${API_BASE}/jobs` && request.method === "POST") {
-        if (Number(request.headers.get("content-length") || 0) > 1_000_000) return json({ error: "请求过大" }, 413);
         let body;
         try { body = await request.json(); } catch { return json({ error: "请求格式无效" }, 400); }
         const job = await planJob(body);
@@ -689,16 +731,9 @@ export function createAudioJocService(ctx, config = {}) {
   async function handleNode(req, res) {
     let bodyText = "";
     if (req.method === "POST") {
-      let size = 0;
-      for await (const chunk of req) {
-        size += chunk.length;
-        if (size > 1_000_000) {
-          res.writeHead(413, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
-          res.end(JSON.stringify({ error: "请求过大" }));
-          return;
-        }
-        bodyText += chunk.toString("utf8");
-      }
+      const chunks = [];
+      for await (const chunk of req) chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+      bodyText = Buffer.concat(chunks).toString("utf8");
     }
     const fakeRequest = {
       method: req.method,
@@ -715,6 +750,7 @@ export function createAudioJocService(ctx, config = {}) {
     return [
       { kind: "exact", path: `${API_BASE}/health`, auth: "required", handler: handleNode },
       { kind: "exact", path: `${API_BASE}/pick-files`, auth: "required", handler: handleNode },
+      { kind: "exact", path: `${API_BASE}/scan-folder`, auth: "required", handler: handleNode },
       { kind: "exact", path: `${API_BASE}/playback`, auth: "required", handler: handleNode },
       { kind: "exact", path: `${API_BASE}/reveal`, auth: "required", handler: handleNode },
       { kind: "exact", path: `${API_BASE}/play-system`, auth: "required", handler: handleNode },
@@ -738,7 +774,7 @@ export function createAudioJocService(ctx, config = {}) {
     dialogChild = null;
   }
 
-  return { routes, handle, planJob, startJob, cancelActive, pickFiles, dispose, _debug: { PYDEPS, ENCODER, BACKEND } };
+  return { routes, handle, planJob, startJob, cancelActive, pickFiles, scanAudioFolder, dispose, _debug: { PYDEPS, ENCODER, BACKEND } };
 }
 
 export const inject = ["webServer"];
