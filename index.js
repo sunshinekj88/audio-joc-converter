@@ -29,15 +29,17 @@ const SUPPORTED_AUDIO_EXTENSIONS = new Set([
 ]);
 
 class ApiError extends Error {
-  constructor(status, message) {
+  constructor(status, message, english = "") {
     super(message);
     this.status = status;
+    this.chinese = message;
+    this.english = english || message;
   }
 }
 
 function normalizeGenerationOptions(raw) {
   if (raw === undefined || raw === null) return { ...GENERATION_DEFAULTS };
-  if (typeof raw !== "object" || Array.isArray(raw)) throw new ApiError(400, "生成选项格式无效。");
+  if (typeof raw !== "object" || Array.isArray(raw)) throw new ApiError(400, "生成选项格式无效。", "Invalid generation options format.");
   const value = (key) => raw[key] === undefined ? GENERATION_DEFAULTS[key] : raw[key];
   const numeric = (key) => {
     const input = value(key);
@@ -46,31 +48,78 @@ function normalizeGenerationOptions(raw) {
 
   const coreBitrateKbps = numeric("coreBitrateKbps");
   if (!Number.isInteger(coreBitrateKbps) || !CORE_BITRATES.includes(coreBitrateKbps)) {
-    throw new ApiError(400, "核心码率必须为 640、768 或 896 kbps。");
+    throw new ApiError(400, "核心码率必须为 640、768 或 896 kbps。", "Core bitrate must be 640, 768 or 896 kbps.");
   }
   const gainDb = numeric("gainDb");
   if (!Number.isFinite(gainDb) || gainDb < -12 || gainDb > 0) {
-    throw new ApiError(400, "母带增益必须在 -12 dB 到 0 dB 之间。");
+    throw new ApiError(400, "母带增益必须在 -12 dB 到 0 dB 之间。", "Master gain must be between -12 dB and 0 dB.");
   }
   const pan = value("pan");
   if (!["hard71", "hard51", "vbap"].includes(pan)) {
-    throw new ApiError(400, "声像规律必须为 hard71、hard51 或 vbap。");
+    throw new ApiError(400, "声像规律必须为 hard71、hard51 或 vbap。", "Panning law must be hard71, hard51 or vbap.");
   }
   const jocSelect = value("jocSelect");
   if (!["knapsack", "greedy"].includes(jocSelect)) {
-    throw new ApiError(400, "JOC 选择策略必须为 knapsack 或 greedy。");
+    throw new ApiError(400, "JOC 选择策略必须为 knapsack 或 greedy。", "JOC fallback strategy must be knapsack or greedy.");
   }
   const jocLambda = numeric("jocLambda");
   if (!Number.isFinite(jocLambda) || jocLambda < 0 || jocLambda > 0.1) {
-    throw new ApiError(400, "JOC λ 必须在 0 到 0.1 之间。");
+    throw new ApiError(400, "JOC λ 必须在 0 到 0.1 之间。", "JOC λ must be between 0 and 0.1.");
   }
   const emdfBudget = numeric("emdfBudget");
   if (!Number.isInteger(emdfBudget) || emdfBudget < 64 || emdfBudget > 511) {
-    throw new ApiError(400, "EMDF 预算必须为 64 到 511 之间的整数。");
+    throw new ApiError(400, "EMDF 预算必须为 64 到 511 之间的整数。", "EMDF budget must be an integer between 64 and 511.");
   }
   const surroundPhaseShift = value("surroundPhaseShift");
-  if (typeof surroundPhaseShift !== "boolean") throw new ApiError(400, "环绕相位偏移选项必须为布尔值。");
+  if (typeof surroundPhaseShift !== "boolean") throw new ApiError(400, "环绕相位偏移选项必须为布尔值。", "The surround phase shift option must be a boolean.");
   return { coreBitrateKbps, gainDb, pan, jocSelect, jocLambda, emdfBudget, surroundPhaseShift };
+}
+
+const BACKEND_ERROR_EN = new Map([
+  ["未找到可解码的音频流", "No decodable audio stream was found."],
+  ["音频过短或时长无法识别（至少需要 1 秒）", "Audio is too short or its duration is unknown (at least 1 second is required)."],
+  ["解码得到的音频过短", "The decoded audio is too short."],
+  ["解码后的时长异常", "The decoded duration is inconsistent with the source."],
+  ["部分帧的 JOC 元数据未能写入跳过的字段", "JOC metadata could not be written for some frames' skip fields."],
+  ["MKA 封装后未保留 E-AC-3 JOC / Atmos 对象码流", "The MKA wrapper did not retain the E-AC-3 JOC / Atmos object stream."],
+  ["MKA 封装后声道或采样率校验失败", "Channel layout or sample rate verification failed after MKA wrapping."],
+  ["M4A 封装后未保留 E-AC-3 JOC / Atmos 对象码流", "The M4A wrapper did not retain the E-AC-3 JOC / Atmos object stream."],
+  ["M4A 封装后声道或采样率校验失败", "Channel layout or sample rate verification failed after M4A wrapping."],
+  ["输出格式必须是 m4a、mka 或 ec3", "Output format must be m4a, mka or ec3."],
+  ["核心码率必须为 640、768 或 896 kbps", "Core bitrate must be 640, 768 or 896 kbps."],
+  ["母带增益必须在 -12 dB 到 0 dB 之间", "Master gain must be between -12 dB and 0 dB."],
+  ["JOC λ 必须在 0 到 0.1 之间", "JOC λ must be between 0 and 0.1."],
+  ["EMDF 预算必须在 64 到 511 字节之间", "EMDF budget must be between 64 and 511 bytes."],
+  ["源文件不存在", "The source file does not exist."],
+  ["插件内置的 JOC 编码器缺失", "The plugin's bundled JOC encoder is missing."],
+  ["输出文件已存在", "The output file already exists."],
+  ["输出未通过 E-AC-3 JOC 格式校验", "The output failed E-AC-3 JOC format verification."],
+  ["输出声道或采样率校验失败", "Output channel layout or sample rate verification failed."],
+  ["输出文件在转换期间被创建", "The output file was created during conversion."],
+  ["音频过长导致内存不足", "Audio is too long and caused insufficient memory."],
+]);
+
+function localizeBackendError(message, language) {
+  if (language !== "en" || !message) return message;
+  const text = String(message);
+  if (BACKEND_ERROR_EN.has(text)) return BACKEND_ERROR_EN.get(text);
+  let match = /^转换失败：([^:]+): ([\s\S]*)$/.exec(text);
+  if (match) return `Conversion failed: ${match[1]}: ${localizeBackendError(match[2], language)}`;
+  match = /^音频时长 ([\d.]+) 分钟，超过当前版本 (\d+) 分钟的单曲上限$/.exec(text);
+  if (match) return `Audio duration ${match[1]} minutes exceeds this version's ${match[2]}-minute per-track limit.`;
+  match = /^E-AC-3 核心解码失败：([\s\S]*)$/.exec(text);
+  if (match) return `E-AC-3 core decoding failed: ${match[1]}`;
+  match = /^JOC 元数据注入失败：([\s\S]*)$/.exec(text);
+  if (match) return `JOC metadata injection failed: ${match[1]}`;
+  match = /^完整解码校验失败：([\s\S]*)$/.exec(text);
+  if (match) return `Full decode verification failed: ${match[1]}`;
+  match = /^外部编码工具执行失败（退出码 (-?\d+)）$/.exec(text);
+  if (match) return `External encoder command failed (exit code ${match[1]}).`;
+  match = /^外部编码工具执行失败：([\s\S]*)$/.exec(text);
+  if (match) return `External encoder command failed: ${match[1]}`;
+  match = /^外部编码进程启动失败：([\s\S]*)$/.exec(text);
+  if (match) return `Could not start the external encoder process: ${match[1]}`;
+  return text;
 }
 
 function json(data, status = 200) {
@@ -170,22 +219,22 @@ export function createAudioJocService(ctx, config = {}) {
     };
   }
 
-  async function planJobInner(body) {
+  async function planJobInner(body, language = "zh") {
     if (!body || !Array.isArray(body.inputs) || body.inputs.length === 0) {
-      throw new ApiError(400, "请先选择至少一个音乐文件。");
+      throw new ApiError(400, "请先选择至少一个音乐文件。", "Select at least one music file first.");
     }
     const outputDirRaw = typeof body.outputDir === "string" ? body.outputDir.trim() : "";
     if (outputDirRaw && !path.isAbsolute(outputDirRaw)) {
-      throw new ApiError(400, "自定义输出目录必须是绝对路径。");
+      throw new ApiError(400, "自定义输出目录必须是绝对路径。", "The custom output folder must be an absolute path.");
     }
     const outputDir = outputDirRaw ? path.resolve(outputDirRaw) : null;
     const outputFormat = typeof body.outputFormat === "string" && body.outputFormat.trim()
       ? body.outputFormat.trim().toLowerCase() : "m4a";
     if (!["m4a", "mka", "ec3"].includes(outputFormat)) {
-      throw new ApiError(400, "输出格式必须是 m4a、mka 或 ec3。");
+      throw new ApiError(400, "输出格式必须是 m4a、mka 或 ec3。", "Output format must be m4a, mka or ec3.");
     }
     if (body.overwrite !== undefined && typeof body.overwrite !== "boolean") {
-      throw new ApiError(400, "覆盖选项格式无效。");
+      throw new ApiError(400, "覆盖选项格式无效。", "Invalid overwrite option.");
     }
     const overwrite = body.overwrite !== false;
     const options = normalizeGenerationOptions(body.options);
@@ -195,15 +244,15 @@ export function createAudioJocService(ctx, config = {}) {
         const info = await stat(outputDir);
         if (!info.isDirectory()) throw new Error("not a directory");
       } catch {
-        throw new ApiError(400, `无法创建或访问输出目录：${outputDir}`);
+        throw new ApiError(400, `无法创建或访问输出目录：${outputDir}`, `Could not create or access the output folder: ${outputDir}`);
       }
     }
 
     const seen = new Set();
     const inputs = [];
     for (const raw of body.inputs) {
-      if (typeof raw !== "string" || !raw.trim()) throw new ApiError(400, "文件列表包含无效路径。");
-      if (!path.isAbsolute(raw)) throw new ApiError(400, `不是绝对路径：${raw}`);
+      if (typeof raw !== "string" || !raw.trim()) throw new ApiError(400, "文件列表包含无效路径。", "The file list contains an invalid path.");
+      if (!path.isAbsolute(raw)) throw new ApiError(400, `不是绝对路径：${raw}`, `Not an absolute path: ${raw}`);
       const resolved = path.resolve(raw);
       const key = process.platform === "win32" ? resolved.toLowerCase() : resolved;
       if (!seen.has(key)) { seen.add(key); inputs.push(resolved); }
@@ -213,8 +262,8 @@ export function createAudioJocService(ctx, config = {}) {
     const items = [];
     for (const input of inputs) {
       let info;
-      try { info = await stat(input); } catch { throw new ApiError(400, `文件不存在或无法访问：${input}`); }
-      if (!info.isFile()) throw new ApiError(400, `不是普通文件：${input}`);
+      try { info = await stat(input); } catch { throw new ApiError(400, `文件不存在或无法访问：${input}`, `File does not exist or cannot be accessed: ${input}`); }
+      if (!info.isFile()) throw new ApiError(400, `不是普通文件：${input}`, `Not a regular file: ${input}`);
       const destDir = outputDir || path.dirname(input);
       const stem = sanitizeStem(input);
       let target = "";
@@ -236,7 +285,7 @@ export function createAudioJocService(ctx, config = {}) {
         }
         target = candidate; reserved.add(key); break;
       }
-      if (!target) throw new ApiError(500, `无法为 ${path.basename(input)} 分配输出文件名。`);
+      if (!target) throw new ApiError(500, `无法为 ${path.basename(input)} 分配输出文件名。`, `Could not allocate an output filename for ${path.basename(input)}.`);
       items.push({
         id: randomUUID(), input, name: path.basename(input), size: info.size, output: target, outputSize: null,
         status: "queued", progress: 0, stage: "queued", detail: "等待转换", message: "",
@@ -244,17 +293,17 @@ export function createAudioJocService(ctx, config = {}) {
       });
     }
     return {
-      id: randomUUID(), status: "running", outputFormat, overwrite, options, concurrency: Math.min(MAX_CONCURRENT, items.length),
+      id: randomUUID(), status: "running", language: language === "en" ? "en" : "zh", outputFormat, overwrite, options, concurrency: Math.min(MAX_CONCURRENT, items.length),
       outputDir, createdAt: Date.now(),
       startedAt: null, finishedAt: null, items, error: null,
     };
   }
 
-  async function planJob(body) {
-    if (activeJob || planning) throw new ApiError(409, "已有转换任务正在运行，请等待完成或先取消。");
+  async function planJob(body, language = "zh") {
+    if (activeJob || planning) throw new ApiError(409, "已有转换任务正在运行，请等待完成或先取消。", "A conversion task is already running. Wait for it to finish or cancel it first.");
     planning = true;
     try {
-      return await planJobInner(body);
+      return await planJobInner(body, language);
     } finally {
       planning = false;
     }
@@ -282,7 +331,7 @@ export function createAudioJocService(ctx, config = {}) {
 
   function runBackend(job, item, tempDir) {
     return new Promise((resolve) => {
-      if (disposed) { resolve({ code: -1, error: "插件已停用" }); return; }
+      if (disposed) { resolve({ code: -1, error: job.language === "en" ? "Plugin is disabled" : "插件已停用" }); return; }
       const args = [
         "-u", BACKEND, "--input", item.input, "--output", item.output, "--format", job.outputFormat, "--temp-dir", tempDir,
         "--ffmpeg", ffmpeg, "--ffprobe", ffprobe, "--encoder", ENCODER,
@@ -337,7 +386,7 @@ export function createAudioJocService(ctx, config = {}) {
       child.stderr.on("data", (chunk) => { stderrBuf = (stderrBuf + chunk).slice(-8000); });
       child.on("error", (err) => {
         if (job.cancelRequested) finish({ code: -1, cancelled: true, error: "已取消" });
-        else finish({ code: -1, error: `无法启动 Python 后端：${err.message}` });
+        else finish({ code: -1, error: job.language === "en" ? `Could not start Python backend: ${err.message}` : `无法启动 Python 后端：${err.message}` });
       });
       child.on("close", (code) => {
         if (stdoutBuf.trim()) consumeLines("\n");
@@ -350,7 +399,7 @@ export function createAudioJocService(ctx, config = {}) {
           finish({ code: code ?? -1, cancelled: true, error: "已取消" });
         } else {
           const lastErr = stderrBuf.trim().split(/\r?\n/).filter(Boolean).slice(-1)[0];
-          finish({ code: code ?? -1, error: errorMessage || lastErr || `转换后端退出码 ${code}` });
+          finish({ code: code ?? -1, error: localizeBackendError(errorMessage, job.language) || lastErr || (job.language === "en" ? `Conversion backend exited with code ${code}` : `转换后端退出码 ${code}`) });
         }
       });
     });
@@ -364,13 +413,13 @@ export function createAudioJocService(ctx, config = {}) {
 
   function resolveResultItem(body) {
     if (!body || typeof body.jobId !== "string" || typeof body.itemId !== "string") {
-      throw new ApiError(400, "缺少转换任务或结果项标识。");
+      throw new ApiError(400, "缺少转换任务或结果项标识。", "Missing conversion job or result identifier.");
     }
     const job = jobs.get(body.jobId);
-    if (!job) throw new ApiError(404, "转换任务不存在或已过期。");
+    if (!job) throw new ApiError(404, "转换任务不存在或已过期。", "The conversion job does not exist or has expired.");
     const item = job.items.find((entry) => entry.id === body.itemId);
-    if (!item) throw new ApiError(404, "找不到对应的转换结果。");
-    if (item.status !== "done") throw new ApiError(409, "只能播放或打开已完成的输出。");
+    if (!item) throw new ApiError(404, "找不到对应的转换结果。", "The corresponding conversion result was not found.");
+    if (item.status !== "done") throw new ApiError(409, "只能播放或打开已完成的输出。", "Only completed outputs can be played or opened.");
     return item;
   }
 
@@ -380,7 +429,7 @@ export function createAudioJocService(ctx, config = {}) {
       if (!info.isFile()) throw new Error("not a file");
       return info;
     } catch {
-      throw new ApiError(404, "输出文件不存在，可能已被移动或删除。");
+      throw new ApiError(404, "输出文件不存在，可能已被移动或删除。", "The output file no longer exists. It may have been moved or deleted.");
     }
   }
 
@@ -447,7 +496,7 @@ export function createAudioJocService(ctx, config = {}) {
         if (stale && previewByItem.get(stale.key) === oldest) previewByItem.delete(stale.key);
       }
     } catch (error) {
-      throw new ApiError(500, `无法生成播放预览：${error instanceof Error ? error.message : String(error)}`);
+      throw new ApiError(500, `无法生成播放预览：${error instanceof Error ? error.message : String(error)}`, `Could not generate the playback preview: ${error instanceof Error ? error.message : String(error)}`);
     } finally {
       try { await rm(previewDir, { recursive: true, force: true }); } catch {}
     }
@@ -456,10 +505,10 @@ export function createAudioJocService(ctx, config = {}) {
 
   async function servePreview(token, rangeHeader, headOnly) {
     const entry = token ? previewTokens.get(token) : null;
-    if (!entry) throw new ApiError(404, "播放预览不存在或已过期，请重新点击播放。");
+    if (!entry) throw new ApiError(404, "播放预览不存在或已过期，请重新点击播放。", "The playback preview does not exist or has expired. Click Play again.");
     const data = entry.data;
     const size = data.length;
-    if (!size) throw new ApiError(503, "播放预览暂时不可用。");
+    if (!size) throw new ApiError(503, "播放预览暂时不可用。", "Playback preview is temporarily unavailable.");
     let start = 0;
     let end = size - 1;
     let status = 200;
@@ -590,7 +639,7 @@ export function createAudioJocService(ctx, config = {}) {
             item.status = "cancelled"; item.stage = "cancelled"; item.detail = "已取消"; item.message = null;
           } else {
             item.status = "error"; item.stage = "error";
-            item.message = outcome.error || "转换失败";
+            item.message = outcome.error || (job.language === "en" ? "Conversion failed" : "转换失败");
             item.detail = "转换失败";
           }
         }
@@ -634,12 +683,12 @@ export function createAudioJocService(ctx, config = {}) {
 
   async function scanAudioFolder(folder) {
     if (typeof folder !== "string" || !folder.trim() || !path.isAbsolute(folder.trim())) {
-      throw new ApiError(400, "所选文件夹路径无效。");
+      throw new ApiError(400, "所选文件夹路径无效。", "The selected folder path is invalid.");
     }
     const root = path.resolve(folder.trim());
     let info;
-    try { info = await stat(root); } catch { throw new ApiError(400, "所选文件夹不存在或无法访问。"); }
-    if (!info.isDirectory()) throw new ApiError(400, "所选路径不是文件夹。");
+    try { info = await stat(root); } catch { throw new ApiError(400, "所选文件夹不存在或无法访问。", "The selected folder does not exist or cannot be accessed."); }
+    if (!info.isDirectory()) throw new ApiError(400, "所选路径不是文件夹。", "The selected path is not a folder.");
 
     const paths = [];
     let skippedDirectories = 0;
@@ -650,7 +699,7 @@ export function createAudioJocService(ctx, config = {}) {
       try {
         entries = await readdir(dir, { withFileTypes: true });
       } catch (error) {
-        if (dir === root) throw new ApiError(400, `无法读取所选文件夹：${error.message}`);
+        if (dir === root) throw new ApiError(400, `无法读取所选文件夹：${error.message}`, `Could not read the selected folder: ${error.message}`);
         skippedDirectories++;
         continue;
       }
@@ -709,13 +758,13 @@ export function createAudioJocService(ctx, config = {}) {
       child.on("error", (e) => { dialogOpen = false; dialogChild = null; reject(e); });
       child.on("close", (code) => {
         dialogOpen = false; dialogChild = null;
-        if (code !== 0) { reject(new Error(err.trim() || `文件选择器退出码 ${code}`)); return; }
+        if (code !== 0) { reject(new Error(err.trim() || (english ? `File picker exited with code ${code}` : `文件选择器退出码 ${code}`))); return; }
         try {
           const text = out.replace(/^\uFEFF/, "").trim();
           const start = text.indexOf("{"); const end = text.lastIndexOf("}");
           const parsed = JSON.parse(text.slice(start, end + 1));
           resolve({ enabled: true, paths: Array.isArray(parsed.paths) ? parsed.paths : (parsed.paths ? [parsed.paths] : []) });
-        } catch (e) { reject(new Error("无法解析文件选择结果")); }
+        } catch (e) { reject(new Error(english ? "Could not parse the file selection result." : "无法解析文件选择结果")); }
       });
     });
   }
@@ -723,11 +772,13 @@ export function createAudioJocService(ctx, config = {}) {
   async function handle(request) {
     const url = new URL(request.url);
     const route = url.pathname;
+    const language = String(request.headers.get("x-audio-joc-language") || "").toLowerCase().startsWith("en") ? "en" : "zh";
+    const invalidBody = language === "en" ? "Invalid request body." : "请求格式无效";
     try {
       if (route === `${API_BASE}/health`) {
         if (request.method !== "GET") return json({ error: "Method not allowed" }, 405);
         return json({
-          ok: true, version: "1.6.1", api: API_BASE, maxConcurrent: MAX_CONCURRENT, overwriteDefault: true, folderScan: true,
+          ok: true, version: "1.7.0", api: API_BASE, maxConcurrent: MAX_CONCURRENT, overwriteDefault: true, folderScan: true,
           coreBitrateOptions: CORE_BITRATES, generationDefaults: GENERATION_DEFAULTS, maxDurationSeconds: 600,
         });
       }
@@ -736,18 +787,21 @@ export function createAudioJocService(ctx, config = {}) {
         let locale = "zh";
         try { const body = await request.json(); locale = body && typeof body.locale === "string" ? body.locale : locale; } catch {}
         try { const picked = await pickFiles(locale); return json(picked); }
-        catch (error) { return json({ error: `无法打开文件选择器：${error.message}` }, 500); }
+        catch (error) {
+          const pickerEnglish = String(locale).toLowerCase().startsWith("en") || language === "en";
+          return json({ error: pickerEnglish ? `Could not open the file picker: ${error.message}` : `无法打开文件选择器：${error.message}` }, 500);
+        }
       }
       if (route === `${API_BASE}/scan-folder`) {
         if (request.method !== "POST") return json({ error: "Method not allowed" }, 405);
         let body;
-        try { body = await request.json(); } catch { return json({ error: "请求格式无效" }, 400); }
+        try { body = await request.json(); } catch { return json({ error: invalidBody }, 400); }
         return json(await scanAudioFolder(body && body.folder));
       }
       if (route === `${API_BASE}/playback`) {
         if (request.method === "POST") {
           let body;
-          try { body = await request.json(); } catch { return json({ error: "请求格式无效" }, 400); }
+          try { body = await request.json(); } catch { return json({ error: invalidBody }, 400); }
           const preview = await preparePreview(body);
           return json({ url: preview.url, mediaType: "audio/mpeg" });
         }
@@ -759,21 +813,21 @@ export function createAudioJocService(ctx, config = {}) {
       if (route === `${API_BASE}/reveal`) {
         if (request.method !== "POST") return json({ error: "Method not allowed" }, 405);
         let body;
-        try { body = await request.json(); } catch { return json({ error: "请求格式无效" }, 400); }
+        try { body = await request.json(); } catch { return json({ error: invalidBody }, 400); }
         await revealOutput(body);
         return json({ ok: true });
       }
       if (route === `${API_BASE}/play-system`) {
         if (request.method !== "POST") return json({ error: "Method not allowed" }, 405);
         let body;
-        try { body = await request.json(); } catch { return json({ error: "请求格式无效" }, 400); }
+        try { body = await request.json(); } catch { return json({ error: invalidBody }, 400); }
         await playWithSystemPlayer(body);
         return json({ ok: true });
       }
       if (route === `${API_BASE}/jobs` && request.method === "POST") {
         let body;
-        try { body = await request.json(); } catch { return json({ error: "请求格式无效" }, 400); }
-        const job = await planJob(body);
+        try { body = await request.json(); } catch { return json({ error: invalidBody }, 400); }
+        const job = await planJob(body, language);
         startJob(job);
         return json({ job: publicJob(job) }, 202);
       }
@@ -786,8 +840,8 @@ export function createAudioJocService(ctx, config = {}) {
       }
       return json({ error: "Not found" }, 404);
     } catch (error) {
-      if (error instanceof ApiError) return json({ error: error.message }, error.status);
-      return json({ error: `插件服务异常：${error instanceof Error ? error.message : String(error)}` }, 500);
+      if (error instanceof ApiError) return json({ error: language === "en" ? error.english : error.chinese }, error.status);
+      return json({ error: language === "en" ? `Plugin service error: ${error instanceof Error ? error.message : String(error)}` : `插件服务异常：${error instanceof Error ? error.message : String(error)}` }, 500);
     }
   }
 

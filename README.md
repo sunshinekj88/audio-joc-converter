@@ -9,6 +9,7 @@
 用于 DeepSeek Harness（DSH）的音频插件：把音乐文件或整个音乐文件夹批量转换为 **E‑AC‑3 JOC 对象音频**，支持并发处理、原曲标签迁移、生成选项调节、覆盖控制和多种播放方式。
 
 - 点击 DSH 侧栏底部的 **JOC** 打开插件。
+- **界面语言**默认跟随系统显示语言：中文系统显示简体中文，英文系统显示英文，其他系统语言（如日语、法语、德语等）回退为英文。插件右上角的「界面语言」可由用户手动改为 **简体中文** 或 **English**，也可选回「跟随系统」；手动选择只影响本插件，并保存在本机，重新加载或重新打开后仍然生效。界面文案、输入校验提示和转换错误反馈都会使用所选语言，插件区域同时设置对应的 `lang` 标记供读屏正确发音。
 - **添加音乐文件**：在 Windows 文件选择器中多选音乐。也可点击旁边的 **选择文件夹**，递归扫描所选目录及全部子目录，自动加入所有支持的音频（扩展名不区分大小写），去重并按自然顺序排列；文本、图片和不支持的文件会忽略。没有单次文件数上限。
 - **输出位置**：留空时每个输出保存到对应源文件旁，也可选择统一输出文件夹。
 - **生成选项** 位于「生成格式」上方，完整列出每个可调编码选项的当前值、默认值以及可选值或范围，包括核心码率、母带增益、下混声像规律、JOC 回退策略、JOC 率失真权重 λ、EMDF 元数据预算、环绕 +90° 相位偏移和覆盖同名文件。初始为默认值，可一键恢复默认值，自定义设置随任务保存。
@@ -39,6 +40,7 @@
 A DeepSeek Harness (DSH) plugin for batch-converting music files or entire music folders into **E‑AC‑3 JOC object audio**, with concurrent processing, source metadata transfer, adjustable generation options, overwrite control and multiple playback actions.
 
 - Open it from the **JOC** action at the foot of the DSH sidebar.
+- **Interface language** follows the system display language by default: Chinese systems show Simplified Chinese, English systems show English, and other system languages (for example Japanese, French or German) fall back to English. The **Interface language** selector at the top right lets you manually choose **简体中文** or **English**, or return to **System default**. A manual choice affects only this plugin, is saved on this device, and survives reloading or reopening. Interface copy, input-validation feedback and conversion errors all use the selected language, and the plugin regions carry the matching `lang` attribute for assistive pronunciation.
 - **Add music files**: multi-select music in the Windows file picker. Or click **Choose folder** beside it to recursively scan the selected folder and all subfolders, automatically add every supported audio file (case-insensitive extensions), remove duplicates and sort naturally. Text, images and unsupported files are ignored. There is no batch file-count limit.
 - **Output location**: leave empty to save each result beside its source, or choose a shared output folder.
 - **Generation options** sits above **Output format** and lists every tunable encoder setting with its current value, default and allowed choices or range: core bitrate, master gain, downmix panning law, JOC fallback strategy, JOC rate–distortion λ, EMDF metadata budget, surround +90° phase shift and overwrite behavior. Values start at their defaults, can be restored with one click, and travel with the job.

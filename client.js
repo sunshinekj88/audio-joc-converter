@@ -11,11 +11,73 @@ window.__ModuleLoader__.load({
       jocLambda: 0.001, emdfBudget: 511, surroundPhaseShift: false,
     });
     const CORE_BITRATES = [640, 768, 896];
+    const UI_LANGUAGE_KEY = "audio-joc-converter.ui-language";
+    const uiLanguageListeners = new Set();
+    let sessionUiPreference;
+
+    function detectSystemUiLanguage() {
+      let primary = "";
+      try {
+        const nav = window.navigator || {};
+        primary = (Array.isArray(nav.languages) && nav.languages[0]) || nav.language || "";
+      } catch {}
+      return /^zh(?:[-_]|$)/i.test(String(primary).trim()) ? "zh" : "en";
+    }
+
+    function normalizeUiPreference(value) {
+      if (value === "auto" || value === "zh" || value === "en") return value;
+      if (typeof value === "string" && /^zh(?:[-_]|$)/i.test(value.trim())) return "zh";
+      if (typeof value === "string" && /^en(?:[-_]|$)/i.test(value.trim())) return "en";
+      return null;
+    }
+
+    function getUiPreference() {
+      if (sessionUiPreference !== undefined) return sessionUiPreference;
+      try { return normalizeUiPreference(window.localStorage.getItem(UI_LANGUAGE_KEY)) || "auto"; }
+      catch { return "auto"; }
+    }
+
+    function resolveUiLanguage(preference = getUiPreference()) {
+      return preference === "zh" || preference === "en" ? preference : detectSystemUiLanguage();
+    }
+
+    function setUiPreference(value) {
+      const normalized = normalizeUiPreference(value) || "auto";
+      sessionUiPreference = normalized;
+      try {
+        if (normalized === "auto") window.localStorage.removeItem(UI_LANGUAGE_KEY);
+        else window.localStorage.setItem(UI_LANGUAGE_KEY, normalized);
+      } catch {}
+      for (const listener of Array.from(uiLanguageListeners)) { try { listener(); } catch {} }
+    }
+
+    function subscribeUiLanguage(listener) {
+      uiLanguageListeners.add(listener);
+      return () => uiLanguageListeners.delete(listener);
+    }
+
+    function makeUiTranslator(preference = getUiPreference()) {
+      const language = resolveUiLanguage(preference);
+      const dictionary = language === "zh" ? ZH : EN;
+      const translate = (key, params) => {
+        const template = Object.prototype.hasOwnProperty.call(dictionary, key) ? dictionary[key] : (EN[key] || key);
+        if (!params) return template;
+        return template.replace(/\{(\w+)\}/g, (match, name) => Object.prototype.hasOwnProperty.call(params, name) ? String(params[name]) : match);
+      };
+      translate.language = language;
+      translate.preference = preference;
+      return translate;
+    }
 
     const EN = {
       "title": "Audio JOC converter",
       "subtitle": "Batch-convert your music into object-coded E-AC-3 JOC streams, with each output file kept alongside its source by default.",
       "open": "Open Audio JOC converter",
+      "language.label": "Interface language",
+      "language.hint": "Defaults to the system display language. Non-Chinese, non-English systems use English. A manual choice is saved on this device.",
+      "language.followSystem": "System default ({language})",
+      "language.chinese": "Chinese (Simplified)",
+      "language.english": "English",
       "notice": "Research-grade object audio: 12 dynamic objects plus an LFE bed. Software decoders such as Cavern can restore the height layers; certified Atmos hardware may fall back to the 5.1 core.",
       "step.select": "Choose music files",
       "step.select.hint": "MP3, FLAC, WAV, M4A, AAC, OGG, OPUS and other formats that FFmpeg can decode. Select several at once.",
@@ -138,11 +200,19 @@ window.__ModuleLoader__.load({
       "notice.error.start": "Could not start conversion: {message}",
       "notice.error.cancel": "Could not cancel: {message}",
       "notice.error.network": "Cannot reach the converter service. Is the plugin enabled?",
+      "error.previewMissingUrl": "missing preview URL",
+      "error.pickerUnavailable": "directory picker unavailable",
+      "error.audioElement": "browser audio element error",
     };
     const ZH = {
       "title": "音频 JOC 转换器",
       "subtitle": "把音乐批量转换成对象化的 E‑AC‑3 JOC 码流；默认输出到每个源文件所在目录。",
       "open": "打开音频 JOC 转换器",
+      "language.label": "界面语言",
+      "language.hint": "默认跟随系统显示语言；非中文或英文系统使用英文。手动选择会保存在本机。",
+      "language.followSystem": "跟随系统（{language}）",
+      "language.chinese": "简体中文",
+      "language.english": "English",
       "notice": "研究级对象音频：12 个动态对象＋1 个 LFE 底床。Cavern 等软件解码器可还原高度层；认证 Atmos 硬件可能回退播放 5.1 核心。",
       "step.select": "选择音乐文件",
       "step.select.hint": "支持 MP3、FLAC、WAV、M4A、AAC、OGG、OPUS 等 FFmpeg 可解码格式，可一次多选。",
@@ -265,16 +335,22 @@ window.__ModuleLoader__.load({
       "notice.error.start": "无法启动转换：{message}",
       "notice.error.cancel": "无法取消：{message}",
       "notice.error.network": "无法连接转换服务，插件是否已启用？",
+      "error.previewMissingUrl": "缺少预览地址",
+      "error.pickerUnavailable": "目录选择器不可用",
+      "error.audioElement": "浏览器音频元素错误",
     };
 
     const CSS = `
 .ajc-panel, .ajc-panel * { box-sizing: border-box; }
 .ajc-panel { min-height: 100%; height: 100%; overflow: auto; background: var(--dsw-alias-bg-base); color: var(--dsw-alias-label-primary); font: 14px/1.5 system-ui, -apple-system, "Segoe UI", "Microsoft YaHei UI", sans-serif; }
 .ajc-shell { max-width: 1000px; margin: 0 auto; padding: 32px clamp(20px, 4vw, 48px) 64px; }
-.ajc-hero { display: flex; gap: 18px; align-items: center; margin-bottom: 22px; }
+.ajc-hero { display: flex; flex-wrap: wrap; gap: 18px; align-items: center; margin-bottom: 22px; }
 .ajc-hero-icon { width: 58px; height: 58px; flex: 0 0 auto; border-radius: 17px; display: grid; place-items: center; background: var(--dsw-alias-bg-layer-1); border: 1px solid var(--dsw-alias-border-l1); }
 .ajc-hero h1 { margin: 0 0 4px; font-size: clamp(22px, 3vw, 30px); line-height: 1.2; letter-spacing: -.025em; font-weight: 680; }
 .ajc-hero p { margin: 0; color: var(--dsw-alias-label-secondary); font-size: 14px; max-width: 760px; }
+.ajc-language { display: flex; align-items: center; gap: 7px; margin-left: auto; align-self: flex-start; flex: 0 0 auto; }
+.ajc-language-label { color: var(--dsw-alias-label-secondary); font-size: 12px; white-space: nowrap; }
+.ajc-language-select { height: 32px; padding: 0 8px; border: 1px solid var(--dsw-alias-border-l2); border-radius: 8px; background: var(--dsw-alias-bg-layer-1); color: var(--dsw-alias-label-primary); font: inherit; font-size: 12.5px; cursor: pointer; }
 .ajc-notice { display: flex; gap: 11px; align-items: flex-start; padding: 12px 15px; border-radius: 12px; background: var(--dsw-alias-bg-layer-1); border: 1px solid var(--dsw-alias-border-l1); color: var(--dsw-alias-label-secondary); font-size: 13px; margin-bottom: 20px; }
 .ajc-notice svg { flex: 0 0 auto; margin-top: 2px; color: var(--dsw-alias-state-warn-primary); }
 .ajc-alert { margin-bottom: 18px; padding: 11px 14px; border-radius: 10px; border: 1px solid var(--dsw-alias-state-error-primary); background: var(--dsw-alias-bg-layer-1); color: var(--dsw-alias-state-error-primary); display: flex; justify-content: space-between; gap: 12px; align-items: flex-start; }
@@ -292,7 +368,7 @@ window.__ModuleLoader__.load({
 .ajc-btn { appearance: none; border: 1px solid var(--dsw-alias-border-l2); border-radius: 9px; min-height: 36px; padding: 7px 13px; background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-primary); font: inherit; font-weight: 550; display: inline-flex; align-items: center; justify-content: center; gap: 7px; cursor: pointer; transition: filter .14s, opacity .14s, transform .08s; }
 .ajc-btn:hover:not(:disabled) { filter: brightness(1.08); }
 .ajc-btn:active:not(:disabled) { transform: translateY(1px); }
-.ajc-btn:focus-visible, .ajc-link:focus-visible, .ajc-file-remove:focus-visible, .ajc-text-input:focus-visible, .ajc-side-action:focus-visible, .ajc-format-option:focus-visible, .ajc-format-option:focus-within, .ajc-overwrite:focus-within, .ajc-gen-select:focus-visible, .ajc-gen-range:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 2px; }
+.ajc-btn:focus-visible, .ajc-link:focus-visible, .ajc-file-remove:focus-visible, .ajc-text-input:focus-visible, .ajc-side-action:focus-visible, .ajc-format-option:focus-visible, .ajc-format-option:focus-within, .ajc-overwrite:focus-within, .ajc-gen-select:focus-visible, .ajc-gen-range:focus-visible, .ajc-language-select:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 2px; }
 .ajc-btn:disabled { opacity: .48; cursor: not-allowed; }
 .ajc-btn.primary { background: var(--dsw-alias-brand-primary); color: var(--dsw-alias-bg-base); border-color: transparent; }
 .ajc-btn.danger { color: var(--dsw-alias-state-error-primary); border-color: var(--dsw-alias-state-error-primary); }
@@ -456,8 +532,8 @@ window.__ModuleLoader__.load({
 
     function useLocale(ctx) {
       const [, rerender] = useReducer((x) => x + 1, 0);
-      useEffect(() => ctx.locale.subscribe(rerender), [ctx]);
-      return ctx.locale.bind("audioJoc");
+      useEffect(() => subscribeUiLanguage(rerender), []);
+      return makeUiTranslator();
     }
 
     async function request(ctx, pathname, options = {}) {
@@ -466,10 +542,10 @@ window.__ModuleLoader__.load({
         response = await fetch(API + pathname, {
           credentials: "same-origin",
           ...options,
-          headers: { "accept": "application/json", ...(options.body ? { "content-type": "application/json" } : {}), ...(options.headers || {}) },
+          headers: { "accept": "application/json", "x-audio-joc-language": resolveUiLanguage(), ...(options.body ? { "content-type": "application/json" } : {}), ...(options.headers || {}) },
         });
       } catch {
-        const err = new Error(ctx.locale.bind("audioJoc")("notice.error.network"));
+        const err = new Error(makeUiTranslator()("notice.error.network"));
         err.network = true;
         throw err;
       }
@@ -497,7 +573,7 @@ window.__ModuleLoader__.load({
     function SidebarAction({ ctx, wide }) {
       const t = useLocale(ctx);
       return h("button", {
-        type: "button", className: "ajc-side-action" + (wide === false ? " rail" : ""), title: t("open"), "aria-label": t("open"),
+        type: "button", className: "ajc-side-action" + (wide === false ? " rail" : ""), lang: t.language === "zh" ? "zh-CN" : "en", title: t("open"), "aria-label": t("open"),
         onClick: () => ctx.layout.selectPanel(PANEL_ID),
       }, h("span", { style: { display: "inline-flex" } }, h(Icon, { name: "wave", size: 18 })), wide === false ? null : "JOC");
     }
@@ -513,7 +589,7 @@ window.__ModuleLoader__.load({
       const percent = Math.max(0, Math.min(100, item.progress || 0));
       let detail = t("stage." + (item.stage || item.status));
       let detailClass = "ajc-item-detail";
-      if (item.status === "error") { detail = `${t("item.error")}：${item.message || t("stage.error")}`; detailClass += " error"; }
+      if (item.status === "error") { detail = `${t("item.error")}${t.language === "zh" ? "：" : ": "}${item.message || t("stage.error")}`; detailClass += " error"; }
       else if (item.status === "done") detail = (item.overwritten ? t("item.overwritten") : t("item.done")) + (item.durationMs ? ` · ${formatDuration(item.durationMs)}` : "");
       else if (item.status === "cancelled") detail = t("item.cancelled");
       else if (item.status === "running") detail = `${detail} · ${Math.round(percent)}%`;
@@ -633,6 +709,16 @@ window.__ModuleLoader__.load({
       jobRef.current = job;
 
       useEffect(() => {
+        // Feedback already shown was localized in the previous choice. Clear
+        // transient messages so no stale-language text survives a switch.
+        setError("");
+        setFolderNotice(null);
+        setPreviewError(null);
+        setExternalError(null);
+        setRevealError(null);
+      }, [t.language]);
+
+      useEffect(() => {
         let alive = true;
         request(ctx, "/jobs/current").then((data) => {
           if (!alive || !data || !data.job) return;
@@ -731,7 +817,7 @@ window.__ModuleLoader__.load({
         try {
           const data = await request(ctx, "/playback", { method: "POST", body: JSON.stringify({ jobId, itemId }) });
           if (requestId !== previewRequestRef.current) return;
-          if (!data || !data.url) throw new Error("missing preview URL");
+          if (!data || !data.url) throw new Error(makeUiTranslator()("error.previewMissingUrl"));
           setPreviewKey(key);
           setPreviewUrl(data.url);
         } catch (failure) {
@@ -771,8 +857,7 @@ window.__ModuleLoader__.load({
         setFolderNotice(null);
         setPicking(true);
         try {
-          const locale = ctx.locale.getLocale().active;
-          const data = await request(ctx, "/pick-files", { method: "POST", body: JSON.stringify({ locale }) });
+          const data = await request(ctx, "/pick-files", { method: "POST", body: JSON.stringify({ locale: t.language }) });
           if (data.paths && data.paths.length) {
             setFiles((previous) => {
               const seen = new Set(previous.map((p) => p.toLowerCase()));
@@ -793,7 +878,7 @@ window.__ModuleLoader__.load({
         setFolderNotice(null);
         setPickingFolder(true);
         try {
-          if (!ctx.uiWorkspace || typeof ctx.uiWorkspace.pickDirectory !== "function") throw new Error("directory picker unavailable");
+          if (!ctx.uiWorkspace || typeof ctx.uiWorkspace.pickDirectory !== "function") throw new Error(makeUiTranslator()("error.pickerUnavailable"));
           const folder = await ctx.uiWorkspace.pickDirectory();
           if (!folder) return;
           const data = await request(ctx, "/scan-folder", { method: "POST", body: JSON.stringify({ folder }) });
@@ -821,7 +906,7 @@ window.__ModuleLoader__.load({
         setError("");
         setPickingDir(true);
         try {
-          if (!ctx.uiWorkspace || typeof ctx.uiWorkspace.pickDirectory !== "function") throw new Error("directory picker unavailable");
+          if (!ctx.uiWorkspace || typeof ctx.uiWorkspace.pickDirectory !== "function") throw new Error(makeUiTranslator()("error.pickerUnavailable"));
           const picked = await ctx.uiWorkspace.pickDirectory();
           if (picked) setOutputDir(picked);
         } catch (e) { setError(t("notice.error.folder", { message: e.message })); }
@@ -877,11 +962,17 @@ window.__ModuleLoader__.load({
         toggle: togglePreview, reveal: revealResult, playExternal,
       };
 
-      return h("div", { className: "ajc-panel" },
+      return h("div", { className: "ajc-panel", lang: t.language === "zh" ? "zh-CN" : "en" },
         h("div", { className: "ajc-shell" },
           h("header", { className: "ajc-hero" },
             h("div", { className: "ajc-hero-icon" }, h(Icon, { name: "wave", size: 38 })),
-            h("div", null, h("h1", null, t("title")), h("p", null, t("subtitle")))),
+            h("div", null, h("h1", null, t("title")), h("p", null, t("subtitle"))),
+            h("label", { className: "ajc-language", title: t("language.hint") },
+              h("span", { className: "ajc-language-label" }, t("language.label")),
+              h("select", { className: "ajc-language-select", value: t.preference, "aria-label": t("language.label"), title: t("language.hint"), onChange: (e) => setUiPreference(e.target.value) },
+                h("option", { value: "auto" }, t("language.followSystem", { language: detectSystemUiLanguage() === "zh" ? t("language.chinese") : t("language.english") })),
+                h("option", { value: "zh" }, t("language.chinese")),
+                h("option", { value: "en" }, t("language.english"))))),
           h("div", { className: "ajc-notice" }, h(Icon, { name: "info", size: 17 }), h("span", null, t("notice"))),
           error ? h("div", { className: "ajc-alert", role: "alert" }, h("span", null, error), h("button", { type: "button", onClick: () => setError("") }, t("dismiss"))) : null,
           h("section", { className: "ajc-card", "aria-labelledby": "ajc-select-title" },
@@ -980,7 +1071,7 @@ window.__ModuleLoader__.load({
           onPlaying: () => { setPreviewPlaying(true); setPreviewLoadingKey(""); setPreviewError(null); },
           onPause: () => setPreviewPlaying(false),
           onEnded: () => { setPreviewPlaying(false); setPreviewLoadingKey(""); if (audioRef.current) { try { audioRef.current.currentTime = 0; } catch {} } },
-          onError: () => { if (previewUrl) { setPreviewPlaying(false); setPreviewLoadingKey(""); setPreviewError({ key: previewKey, message: "audio element error" }); } },
+          onError: () => { if (previewUrl) { setPreviewPlaying(false); setPreviewLoadingKey(""); setPreviewError({ key: previewKey, message: makeUiTranslator()("error.audioElement") }); } },
         }));
     }
 
@@ -1005,6 +1096,7 @@ window.__ModuleLoader__.load({
         ctx.slots.inject("main", () => ctx.slots.register({ name: "main", key: PANEL_ID }, () => h(Panel, { ctx })));
         ctx.slots.inject("sidebar.footer.action", () => ctx.slots.register({ name: "sidebar.footer.action", id: "audio-joc-converter", order: 20 }, (props) => h(SidebarAction, { ctx, wide: props && props.wide })));
       },
+      _debug: { detectSystemUiLanguage, resolveUiLanguage, normalizeUiPreference, getUiPreference, setUiPreference, makeUiTranslator },
     };
   },
 });

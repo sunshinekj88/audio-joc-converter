@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Audio JOC converter",
-    "description": "Parallel conversion of music files or whole folders into E-AC-3 JOC audio. A generation-options panel exposes every tunable encoder setting with current defaults and allowed values or ranges; choose tagged M4A, MKA or raw EC3, with overwrite control, generated-size display and playback actions.",
+    "description": "Parallel conversion of music files or folders into E-AC-3 JOC audio. Plugin interface follows the system language (Chinese or English; other languages use English) with a saved manual override. Includes full generation options, M4A/MKA/EC3 formats, overwrite control, generated sizes and playback actions.",
     "detail": "docs/DETAIL.en.md"
   }
 }

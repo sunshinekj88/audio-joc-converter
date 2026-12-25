@@ -4,6 +4,16 @@
 
 Click **JOC** at the bottom of the DSH sidebar to open the batch conversion panel.
 
+## Interface language
+
+The plugin interface language **defaults from the system display language**, rather than blindly following a later DSH-wide language preference:
+
+- A primary system language of Chinese (`zh`, `zh-CN`, `zh-TW`, `zh-HK`, and so on) shows Simplified Chinese.
+- A primary system language of English (`en`, `en-US`, `en-GB`, and so on) shows English.
+- Every other system language (for example Japanese, French or German) falls back to English; missing language information also uses English.
+
+The **Interface language** selector at the top right offers **System default**, **简体中文**, and **English**. It shows “System default (what the system resolves to)”; that parenthetical always reflects actual system-language detection, even while the other parts of the UI are manually set to another language. A manual choice affects only this plugin and does not change the DSH shell language. It is stored in this renderer's `localStorage` under `audio-joc-converter.ui-language` as `zh` or `en`, so it survives reopening the panel or reloading DSH. Choosing **System default** clears the manual override and returns to automatic system detection. This selection also controls plugin-requested localized content such as the native file picker title, input-validation errors and conversion-backend errors. Switching language clears already-visible transient notices from the previous language. The plugin panel and sidebar action set `lang="zh-CN"` or `lang="en"` without changing the DSH shell's global locale.
+
 ## How to use
 
 1. Add input in either of two ways:
