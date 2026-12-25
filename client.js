@@ -19,7 +19,7 @@ window.__ModuleLoader__.load({
       "clear": "Clear",
       "dismiss": "Dismiss",
       "empty.title": "No files selected yet",
-      "empty.body": "Select one or more songs. Each file is converted separately to the MKA or EC3 format you choose.",
+      "empty.body": "Select one or more songs. Each file is converted separately to the format you choose: M4A, MKA or EC3.",
       "count": "{n} selected",
       "remove": "Remove {name}",
       "step.output": "Output location and format",
@@ -30,13 +30,15 @@ window.__ModuleLoader__.load({
       "useSource": "Use source folder",
       "format.label": "Output format",
       "format.groupLabel": "Choose output format",
-      "format.mka": "MKA (recommended)",
-      "format.mkaHint": "Matroska container with the E‑AC‑3 JOC stream. Preserves the source title, track number, artists, album, other tags and cover art.",
+      "format.m4a": "M4A (recommended)",
+      "format.m4aHint": "Audio-branded MP4 with E‑AC‑3 JOC. Windows Explorer directly shows the original title, #, contributing artists, album artist, album, composer, genre, year and cover art.",
+      "format.mka": "MKA (Matroska)",
+      "format.mkaHint": "Matroska with embedded tags and cover, but Windows’ built-in Explorer does not show #, contributing artists or album for MKA. Choose M4A to see those columns.",
       "format.ec3": "EC3 (raw bitstream)",
       "format.ec3Hint": "Elementary E‑AC‑3 JOC stream only. Raw EC3 cannot embed tags or cover art, so metadata is not carried over.",
       "overwrite.label": "Overwrite existing files with the same name",
       "overwrite.hintOn": "On: an existing output is replaced only after the new conversion fully succeeds. Failure or cancellation keeps the original file intact.",
-      "overwrite.hintOff": "Off: existing files are kept and a numbered name is assigned automatically, such as Song (1).mka or Song (2).mka.",
+      "overwrite.hintOff": "Off: existing files are kept and a numbered name is assigned automatically, such as Song (1).m4a or Song (2).m4a.",
       "step.run": "Start conversion",
       "convert": "Convert selected files",
       "starting": "Starting…",
@@ -67,6 +69,7 @@ window.__ModuleLoader__.load({
       "item.running": "Converting",
       "item.size": "{size} MB",
       "item.saved": "Saved to:",
+      "item.outputSize": "Generated file size: {size} MB",
       "play": "Play",
       "playButton": "Play (stereo preview)",
       "systemPlay": "Default player",
@@ -110,7 +113,7 @@ window.__ModuleLoader__.load({
       "clear": "清空",
       "dismiss": "关闭",
       "empty.title": "还没有选择文件",
-      "empty.body": "选择一个或多个歌曲，每个文件会单独转换为你选择的 MKA 或 EC3 格式。",
+      "empty.body": "选择一个或多个歌曲，每个文件会单独转换为你选择的格式：M4A、MKA 或 EC3。",
       "count": "已选择 {n} 个文件",
       "remove": "移除 {name}",
       "step.output": "输出位置与格式",
@@ -121,13 +124,15 @@ window.__ModuleLoader__.load({
       "useSource": "恢复源目录",
       "format.label": "生成格式",
       "format.groupLabel": "选择生成格式",
-      "format.mka": "MKA（推荐）",
-      "format.mkaHint": "封装 E‑AC‑3 JOC 的 Matroska 容器。保留原曲标题、序号、艺术家、唱片集等标签及封面。",
+      "format.m4a": "M4A（推荐）",
+      "format.m4aHint": "带音频品牌标识的 MP4 容器，仍为 E‑AC‑3 JOC。Windows 资源管理器可直接显示原曲标题、#、参与创作的艺术家、专辑艺术家、唱片集、作曲家、流派、年份及封面。",
+      "format.mka": "MKA（Matroska）",
+      "format.mkaHint": "Matroska 容器，文件内已嵌入标签和封面，但 Windows 资源管理器内置不显示 MKA 的 #、参与创作的艺术家和唱片集；要直接查看这些列请选 M4A。",
       "format.ec3": "EC3（原始码流）",
       "format.ec3Hint": "仅原始 E‑AC‑3 JOC 码流。EC3 文件本身无法嵌入标签或封面，因此不会保留元数据。",
       "overwrite.label": "覆盖同名文件",
       "overwrite.hintOn": "开：仅在新转换完整成功后替换已有同名输出；失败或取消不会破坏原文件。",
-      "overwrite.hintOff": "关：保留已有文件并自动编号，例如“名称 (1).mka”“名称 (2).mka”。",
+      "overwrite.hintOff": "关：保留已有文件并自动编号，例如“名称 (1).m4a”“名称 (2).m4a”。",
       "step.run": "开始转换",
       "convert": "转换所选文件",
       "starting": "正在启动…",
@@ -158,6 +163,7 @@ window.__ModuleLoader__.load({
       "item.running": "转换中",
       "item.size": "{size} MB",
       "item.saved": "保存到：",
+      "item.outputSize": "生成文件大小：{size} MB",
       "play": "播放",
       "playButton": "播放（立体声试听）",
       "systemPlay": "默认播放器播放",
@@ -238,7 +244,7 @@ window.__ModuleLoader__.load({
 .ajc-format-section { margin: 16px 0 0 34px; }
 .ajc-field-label { display: block; margin: 0 0 7px; font-size: 13px; font-weight: 600; color: var(--dsw-alias-label-primary); }
 .ajc-format-options { display: flex; flex-wrap: wrap; gap: 10px; }
-.ajc-format-option { flex: 1 1 270px; min-width: 0; display: flex; align-items: flex-start; gap: 10px; text-align: left; padding: 10px 12px; border: 1px solid var(--dsw-alias-border-l2); border-radius: 11px; background: var(--dsw-alias-bg-base); color: var(--dsw-alias-label-primary); font: inherit; cursor: pointer; transition: border-color .14s, background-color .14s; }
+.ajc-format-option { flex: 1 1 220px; min-width: 0; display: flex; align-items: flex-start; gap: 10px; text-align: left; padding: 10px 12px; border: 1px solid var(--dsw-alias-border-l2); border-radius: 11px; background: var(--dsw-alias-bg-base); color: var(--dsw-alias-label-primary); font: inherit; cursor: pointer; transition: border-color .14s, background-color .14s; }
 .ajc-format-option:hover:not(.disabled) { background: var(--dsw-alias-bg-layer-2); }
 .ajc-format-option.selected { border-color: var(--dsw-alias-brand-primary); background: var(--dsw-alias-bg-layer-2); box-shadow: inset 0 0 0 1px var(--dsw-alias-brand-primary); }
 .ajc-format-option.disabled { opacity: .55; cursor: not-allowed; }
@@ -298,6 +304,7 @@ window.__ModuleLoader__.load({
 .ajc-item-progress { margin-top: 8px; }
 .ajc-item-output { margin-top: 5px; font-size: 12px; color: var(--dsw-alias-label-secondary); overflow-wrap: anywhere; }
 .ajc-item-output strong { color: var(--dsw-alias-label-primary); font-weight: 550; }
+.ajc-item-generated-size { margin-top: 3px; font-size: 12.5px; font-weight: 550; color: var(--dsw-alias-label-primary); font-variant-numeric: tabular-nums; }
 .ajc-result-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 9px; }
 .ajc-result-btn { min-height: 30px; padding: 4px 10px; }
 .ajc-result-btn.play { color: var(--dsw-alias-brand-primary); border-color: var(--dsw-alias-brand-primary); }
@@ -437,6 +444,7 @@ window.__ModuleLoader__.load({
                 h("div", { className: "ajc-progress-fill", style: { width: `${percent}%` } }))) : null,
             item.status === "done" ? h(React.Fragment, null,
               h("div", { className: "ajc-item-output" }, h("strong", null, t("item.saved")), " ", item.output),
+              Number.isFinite(item.outputSize) ? h("div", { className: "ajc-item-generated-size", title: `${item.outputSize.toLocaleString()} bytes` }, t("item.outputSize", { size: formatSize(item.outputSize) })) : null,
               h("div", { className: "ajc-result-actions" },
                 h("button", {
                   type: "button", className: "ajc-btn small ajc-result-btn play",
@@ -501,7 +509,7 @@ window.__ModuleLoader__.load({
       const t = useLocale(ctx);
       const [files, setFiles] = useState([]);
       const [outputDir, setOutputDir] = useState("");
-      const [outputFormat, setOutputFormat] = useState("mka");
+      const [outputFormat, setOutputFormat] = useState("m4a");
       const [overwrite, setOverwrite] = useState(true);
       const [job, setJob] = useState(null);
       const [picking, setPicking] = useState(false);
@@ -528,7 +536,7 @@ window.__ModuleLoader__.load({
         request(ctx, "/jobs/current").then((data) => {
           if (!alive || !data || !data.job) return;
           setJob(data.job);
-          if (data.job.format === "mka" || data.job.format === "ec3") setOutputFormat(data.job.format);
+          if (["m4a", "mka", "ec3"].includes(data.job.format)) setOutputFormat(data.job.format);
           if (typeof data.job.overwrite === "boolean") setOverwrite(data.job.overwrite);
         }).catch(() => {});
         return () => { alive = false; };
@@ -757,7 +765,7 @@ window.__ModuleLoader__.load({
             h("div", { className: "ajc-format-section" },
               h("span", { className: "ajc-field-label", id: "ajc-format-label" }, t("format.label")),
               h("div", { className: "ajc-format-options", role: "radiogroup", "aria-labelledby": "ajc-format-label" },
-                [["mka", "format.mka", "format.mkaHint"], ["ec3", "format.ec3", "format.ec3Hint"]].map(([value, titleKey, hintKey]) => {
+                [["m4a", "format.m4a", "format.m4aHint"], ["mka", "format.mka", "format.mkaHint"], ["ec3", "format.ec3", "format.ec3Hint"]].map(([value, titleKey, hintKey]) => {
                   const selected = outputFormat === value;
                   return h("label", { key: value, className: `ajc-format-option${selected ? " selected" : ""}${locked ? " disabled" : ""}` },
                     h("input", {

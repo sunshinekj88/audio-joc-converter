@@ -69,6 +69,7 @@ function publicJob(job) {
       detail: item.detail,
       message: item.message || null,
       overwritten: Boolean(item.overwritten),
+      outputSize: Number.isFinite(item.outputSize) ? item.outputSize : null,
       durationMs: item.startedAt && item.finishedAt ? item.finishedAt - item.startedAt : null,
     })),
   };
@@ -129,9 +130,9 @@ export function createAudioJocService(ctx, config = {}) {
     }
     const outputDir = outputDirRaw ? path.resolve(outputDirRaw) : null;
     const outputFormat = typeof body.outputFormat === "string" && body.outputFormat.trim()
-      ? body.outputFormat.trim().toLowerCase() : "mka";
-    if (outputFormat !== "mka" && outputFormat !== "ec3") {
-      throw new ApiError(400, "输出格式必须是 mka 或 ec3。");
+      ? body.outputFormat.trim().toLowerCase() : "m4a";
+    if (!["m4a", "mka", "ec3"].includes(outputFormat)) {
+      throw new ApiError(400, "输出格式必须是 m4a、mka 或 ec3。");
     }
     if (body.overwrite !== undefined && typeof body.overwrite !== "boolean") {
       throw new ApiError(400, "覆盖选项格式无效。");
@@ -186,7 +187,7 @@ export function createAudioJocService(ctx, config = {}) {
       }
       if (!target) throw new ApiError(500, `无法为 ${path.basename(input)} 分配输出文件名。`);
       items.push({
-        id: randomUUID(), input, name: path.basename(input), size: info.size, output: target,
+        id: randomUUID(), input, name: path.basename(input), size: info.size, output: target, outputSize: null,
         status: "queued", progress: 0, stage: "queued", detail: "等待转换", message: "",
         startedAt: null, finishedAt: null,
       });
@@ -282,7 +283,7 @@ export function createAudioJocService(ctx, config = {}) {
         // A parsed result is the commit marker printed immediately after the
         // atomic replace. If cancellation races after that point, report the
         // committed file as done rather than falsely claiming it was canceled.
-        if (code === 0 && resultPayload) {
+        if (resultPayload) {
           finish({ code: 0, result: resultPayload });
         } else if (job.cancelRequested) {
           finish({ code: code ?? -1, cancelled: true, error: "已取消" });
@@ -522,6 +523,7 @@ export function createAudioJocService(ctx, config = {}) {
           if (outcome.code === 0 && outcome.result) {
             item.status = "done"; item.progress = 100; item.stage = "done"; item.detail = "转换完成"; item.message = null;
             item.overwritten = Boolean(outcome.result?.overwritten);
+            item.outputSize = Number.isFinite(Number(outcome.result?.bytes)) ? Number(outcome.result.bytes) : null;
             if (outcome.result?.output) item.output = outcome.result.output;
           } else if (outcome.cancelled || job.cancelRequested) {
             item.status = "cancelled"; item.stage = "cancelled"; item.detail = "已取消"; item.message = null;
@@ -627,7 +629,7 @@ export function createAudioJocService(ctx, config = {}) {
     try {
       if (route === `${API_BASE}/health`) {
         if (request.method !== "GET") return json({ error: "Method not allowed" }, 405);
-        return json({ ok: true, version: "1.3.0", api: API_BASE, maxFiles: MAX_FILES, maxConcurrent: MAX_CONCURRENT, overwriteDefault: true, maxDurationSeconds: 600 });
+        return json({ ok: true, version: "1.4.0", api: API_BASE, maxFiles: MAX_FILES, maxConcurrent: MAX_CONCURRENT, overwriteDefault: true, maxDurationSeconds: 600 });
       }
       if (route === `${API_BASE}/pick-files`) {
         if (request.method !== "POST") return json({ error: "Method not allowed" }, 405);

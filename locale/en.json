@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Audio JOC converter",
-    "description": "Parallel batch-conversion of music into E-AC-3 JOC audio, up to the number of logical CPUs. Choose metadata-preserving MKA or raw EC3; overwrite same-name outputs is on by default, with optional automatic renaming. Includes browser preview, system default player and folder reveal actions.",
+    "description": "Parallel batch-conversion of music into E-AC-3 JOC audio, up to the number of logical CPUs. Choose M4A with tags visible in Windows Explorer, Matroska MKA, or raw EC3. Overwrite same-name outputs is on by default; successful results report generated file size and support browser preview, default-player playback and folder reveal.",
     "detail": "docs/DETAIL.md"
   }
 }
