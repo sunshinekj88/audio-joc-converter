@@ -232,9 +232,79 @@ def inject_objects(ffmpeg: str, encoder: str, core: Path, manifest: Path, out: P
     return text
 
 
+COVER_TYPES = {
+    "mjpeg": ("jpg", "image/jpeg"),
+    "png": ("png", "image/png"),
+    "webp": ("webp", "image/webp"),
+    "bmp": ("bmp", "image/bmp"),
+}
+
+
+def package_tagged_mka(ffmpeg: str, ffprobe: str, source: Path, raw_ec3: Path, output_mka: Path, work: Path) -> int:
+    """Wrap the E-AC-3 JOC stream in MKA and carry over source tags and cover."""
+    probe = run([
+        ffprobe, "-v", "error", "-show_entries",
+        "format_tags:stream=index,codec_type,codec_name:stream_disposition=attached_pic",
+        "-of", "json", str(source),
+    ])
+    info = json.loads(probe.stdout)
+    tags = (info.get("format") or {}).get("tags") or {}
+    cover = None
+    for stream in info.get("streams") or []:
+        disposition = stream.get("disposition") or {}
+        if (stream.get("codec_type") == "video"
+                and int(disposition.get("attached_pic") or 0) == 1
+                and stream.get("codec_name") in COVER_TYPES):
+            cover = stream
+            break
+
+    command = [
+        ffmpeg, "-v", "error", "-y", "-i", str(raw_ec3), "-i", str(source),
+        "-map", "0:a:0", "-map_metadata", "1", "-map_chapters", "-1", "-c:a", "copy",
+        "-disposition:a:0", "default",
+    ]
+    cover_path = None
+    cover_ext = ""
+    cover_mime = ""
+    if cover is not None:
+        cover_ext, cover_mime = COVER_TYPES[cover["codec_name"]]
+        candidate = work / f"cover.{cover_ext}"
+        try:
+            run([ffmpeg, "-v", "error", "-y", "-i", str(source), "-map", f"0:{cover['index']}",
+                 "-frames:v", "1", "-c:v", "copy", str(candidate)])
+            if candidate.is_file() and candidate.stat().st_size > 0:
+                cover_path = candidate
+        except subprocess.CalledProcessError:
+            # Tags are the must-have; a malformed embedded picture must not lose them.
+            cover_path = None
+    if cover_path is not None:
+        command += [
+            "-attach", str(cover_path),
+            "-metadata:s:t", f"mimetype={cover_mime}", "-metadata:s:t", f"filename=cover.{cover_ext}",
+        ]
+    command += ["-f", "matroska", str(output_mka)]
+    run(command)
+
+    verified = run([
+        ffprobe, "-v", "error", "-show_entries",
+        "stream=codec_name,profile,channels,sample_rate,codec_type:format_tags=title,track,artist,album,album_artist,composer,genre,date,disc",
+        "-of", "json", str(output_mka),
+    ])
+    data = json.loads(verified.stdout)
+    audio = next((s for s in data.get("streams") or [] if s.get("codec_type") == "audio"), {})
+    if audio.get("codec_name") != "eac3" or "Atmos" not in str(audio.get("profile", "")):
+        raise RuntimeError("MKA 封装后未保留 E-AC-3 JOC / Atmos 对象码流")
+    if int(audio.get("channels") or 0) != 6 or int(audio.get("sample_rate") or 0) != 48000:
+        raise RuntimeError("MKA 封装后声道或采样率校验失败")
+    return len(tags)
+
+
 def convert(args) -> None:
     source = Path(args.input).expanduser().resolve()
     target = Path(args.output).expanduser().resolve()
+    output_format = str(args.format).lower()
+    if output_format not in {"mka", "ec3"}:
+        raise ValueError("输出格式必须是 mka 或 ec3")
     ffmpeg = args.ffmpeg
     ffprobe = args.ffprobe
     encoder = str(Path(args.encoder).resolve())
@@ -297,15 +367,22 @@ def convert(args) -> None:
                                  "-map", "0:a:0", "-f", "null", "-"], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         if strict.returncode != 0:
             raise RuntimeError("完整解码校验失败：" + strict.stderr.decode("utf-8", "replace")[-400:])
+        tag_count = 0
+        final_temp = temp_out
+        if output_format == "mka":
+            progress(93, "packaging_metadata", "正在封装带原曲标签与封面的 MKA")
+            final_temp = work / "tagged_with_source_metadata.mka"
+            tag_count = package_tagged_mka(ffmpeg, ffprobe, source, temp_out, final_temp, work)
         progress(96, "finalizing", "正在写入目标文件")
-        shutil.copyfile(temp_out, staged)
+        shutil.copyfile(final_temp, staged)
         if target.exists():
             raise FileExistsError("输出文件在转换期间被创建")
         os.replace(staged, target)
         size = target.stat().st_size
         progress(100, "done", "转换完成")
         result({
-            "output": str(target), "bytes": size,
+            "output": str(target), "bytes": size, "format": output_format,
+            "metadata_tags": tag_count, "embedded_metadata": output_format == "mka",
             "duration_seconds": source_duration,
             "codec": "eac3", "profile": "Dolby Digital Plus + Dolby Atmos",
             "sample_rate": 48000, "objects": 12, "lfe": 1,
@@ -322,6 +399,7 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--input", required=True)
     ap.add_argument("--output", required=True)
+    ap.add_argument("--format", choices=["mka", "ec3"], default="mka")
     ap.add_argument("--temp-dir")
     ap.add_argument("--ffmpeg", default="ffmpeg")
     ap.add_argument("--ffprobe", default="ffprobe")

@@ -19,15 +19,21 @@ window.__ModuleLoader__.load({
       "clear": "Clear",
       "dismiss": "Dismiss",
       "empty.title": "No files selected yet",
-      "empty.body": "Select one or more songs. Each file is converted separately to an .ec3 stream.",
+      "empty.body": "Select one or more songs. Each file is converted separately to the MKA or EC3 format you choose.",
       "count": "{n} selected",
       "remove": "Remove {name}",
-      "step.output": "Output folder",
+      "step.output": "Output location and format",
       "output.hint": "Leave empty to save each result beside its source file. Existing files are never overwritten; a numbered name is used instead.",
       "output.placeholder": "Same folder as each source file",
       "chooseFolder": "Choose folder…",
       "choosingFolder": "Choosing…",
       "useSource": "Use source folder",
+      "format.label": "Output format",
+      "format.groupLabel": "Choose output format",
+      "format.mka": "MKA (recommended)",
+      "format.mkaHint": "Matroska container with the E‑AC‑3 JOC stream. Preserves the source title, track number, artists, album, other tags and cover art.",
+      "format.ec3": "EC3 (raw bitstream)",
+      "format.ec3Hint": "Elementary E‑AC‑3 JOC stream only. Raw EC3 cannot embed tags or cover art, so metadata is not carried over.",
       "step.run": "Start conversion",
       "convert": "Convert selected files",
       "starting": "Starting…",
@@ -57,12 +63,16 @@ window.__ModuleLoader__.load({
       "item.saved": "Saved to:",
       "play": "Play",
       "playButton": "Play (stereo preview)",
+      "systemPlay": "Default player",
+      "systemPlayTitle": "Open this result in the system default audio player",
+      "openingPlayer": "Opening…",
       "pause": "Pause",
       "preparingPlayback": "Preparing…",
       "playTitle": "Play a stereo browser preview decoded from this E‑AC‑3 JOC output",
       "openFolder": "Open folder",
       "openingFolder": "Opening…",
       "playback.error": "Playback failed: {message}",
+      "systemPlayback.error": "Could not open the default player: {message}",
       "notice.error.reveal": "Could not open the folder: {message}",
       "stage.preparing": "Analysing audio",
       "stage.mastering": "Building spatial objects",
@@ -70,6 +80,7 @@ window.__ModuleLoader__.load({
       "stage.encoding_core": "Encoding E-AC-3 core",
       "stage.encoding_objects": "Writing Atmos objects and JOC data",
       "stage.verifying": "Verifying stream",
+      "stage.packaging_metadata": "Packaging metadata and cover",
       "stage.finalizing": "Finishing output",
       "stage.done": "Completed",
       "stage.error": "Failed",
@@ -93,15 +104,21 @@ window.__ModuleLoader__.load({
       "clear": "清空",
       "dismiss": "关闭",
       "empty.title": "还没有选择文件",
-      "empty.body": "选择一个或多个歌曲，每个文件会单独转换成一个 .ec3 码流。",
+      "empty.body": "选择一个或多个歌曲，每个文件会单独转换为你选择的 MKA 或 EC3 格式。",
       "count": "已选择 {n} 个文件",
       "remove": "移除 {name}",
-      "step.output": "输出位置",
+      "step.output": "输出位置与格式",
       "output.hint": "留空即保存到各源文件所在目录。不会覆盖已有文件，重名时自动使用编号后缀。",
       "output.placeholder": "默认：与各源文件相同目录",
       "chooseFolder": "选择文件夹…",
       "choosingFolder": "选择中…",
       "useSource": "恢复源目录",
+      "format.label": "生成格式",
+      "format.groupLabel": "选择生成格式",
+      "format.mka": "MKA（推荐）",
+      "format.mkaHint": "封装 E‑AC‑3 JOC 的 Matroska 容器。保留原曲标题、序号、艺术家、唱片集等标签及封面。",
+      "format.ec3": "EC3（原始码流）",
+      "format.ec3Hint": "仅原始 E‑AC‑3 JOC 码流。EC3 文件本身无法嵌入标签或封面，因此不会保留元数据。",
       "step.run": "开始转换",
       "convert": "转换所选文件",
       "starting": "正在启动…",
@@ -131,12 +148,16 @@ window.__ModuleLoader__.load({
       "item.saved": "保存到：",
       "play": "播放",
       "playButton": "播放（立体声试听）",
+      "systemPlay": "默认播放器播放",
+      "systemPlayTitle": "调用系统默认音频播放器打开此结果",
+      "openingPlayer": "正在打开…",
       "pause": "暂停",
       "preparingPlayback": "正在准备…",
       "playTitle": "播放由该 E‑AC‑3 JOC 输出解码的立体声试听预览",
       "openFolder": "打开所在目录",
       "openingFolder": "正在打开…",
       "playback.error": "播放失败：{message}",
+      "systemPlayback.error": "无法调用默认播放器：{message}",
       "notice.error.reveal": "无法打开所在目录：{message}",
       "stage.preparing": "正在分析音频",
       "stage.mastering": "正在构建空间对象",
@@ -144,6 +165,7 @@ window.__ModuleLoader__.load({
       "stage.encoding_core": "正在编码 E‑AC‑3 核心",
       "stage.encoding_objects": "正在写入全景声对象与 JOC 数据",
       "stage.verifying": "正在校验码流",
+      "stage.packaging_metadata": "正在封装原曲标签与封面",
       "stage.finalizing": "正在完成输出",
       "stage.done": "已完成",
       "stage.error": "转换失败",
@@ -177,7 +199,7 @@ window.__ModuleLoader__.load({
 .ajc-btn { appearance: none; border: 1px solid var(--dsw-alias-border-l2); border-radius: 9px; min-height: 36px; padding: 7px 13px; background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-primary); font: inherit; font-weight: 550; display: inline-flex; align-items: center; justify-content: center; gap: 7px; cursor: pointer; transition: filter .14s, opacity .14s, transform .08s; }
 .ajc-btn:hover:not(:disabled) { filter: brightness(1.08); }
 .ajc-btn:active:not(:disabled) { transform: translateY(1px); }
-.ajc-btn:focus-visible, .ajc-link:focus-visible, .ajc-file-remove:focus-visible, .ajc-text-input:focus-visible, .ajc-side-action:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 2px; }
+.ajc-btn:focus-visible, .ajc-link:focus-visible, .ajc-file-remove:focus-visible, .ajc-text-input:focus-visible, .ajc-side-action:focus-visible, .ajc-format-option:focus-visible, .ajc-format-option:focus-within { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 2px; }
 .ajc-btn:disabled { opacity: .48; cursor: not-allowed; }
 .ajc-btn.primary { background: var(--dsw-alias-brand-primary); color: var(--dsw-alias-bg-base); border-color: transparent; }
 .ajc-btn.danger { color: var(--dsw-alias-state-error-primary); border-color: var(--dsw-alias-state-error-primary); }
@@ -201,6 +223,20 @@ window.__ModuleLoader__.load({
 .ajc-text-input::placeholder { color: var(--dsw-alias-label-secondary); opacity: .85; }
 .ajc-text-input:disabled { opacity: .55; }
 .ajc-output-hint { margin: 9px 0 0 34px; color: var(--dsw-alias-label-secondary); font-size: 12.5px; }
+.ajc-format-section { margin: 16px 0 0 34px; }
+.ajc-field-label { display: block; margin: 0 0 7px; font-size: 13px; font-weight: 600; color: var(--dsw-alias-label-primary); }
+.ajc-format-options { display: flex; flex-wrap: wrap; gap: 10px; }
+.ajc-format-option { flex: 1 1 270px; min-width: 0; display: flex; align-items: flex-start; gap: 10px; text-align: left; padding: 10px 12px; border: 1px solid var(--dsw-alias-border-l2); border-radius: 11px; background: var(--dsw-alias-bg-base); color: var(--dsw-alias-label-primary); font: inherit; cursor: pointer; transition: border-color .14s, background-color .14s; }
+.ajc-format-option:hover:not(.disabled) { background: var(--dsw-alias-bg-layer-2); }
+.ajc-format-option.selected { border-color: var(--dsw-alias-brand-primary); background: var(--dsw-alias-bg-layer-2); box-shadow: inset 0 0 0 1px var(--dsw-alias-brand-primary); }
+.ajc-format-option.disabled { opacity: .55; cursor: not-allowed; }
+.ajc-radio-dot { flex: 0 0 auto; width: 16px; height: 16px; margin-top: 2px; display: grid; place-items: center; border: 1.5px solid var(--dsw-alias-border-l2); border-radius: 50%; }
+.ajc-format-option.selected .ajc-radio-dot { border-color: var(--dsw-alias-brand-primary); }
+.ajc-radio-dot::after { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--dsw-alias-brand-primary); transform: scale(0); transition: transform .12s ease; }
+.ajc-format-option.selected .ajc-radio-dot::after { transform: scale(1); }
+.ajc-format-copy { min-width: 0; }
+.ajc-format-copy strong { display: block; font-size: 13px; font-weight: 650; }
+.ajc-format-copy span { display: block; margin-top: 2px; color: var(--dsw-alias-label-secondary); font-size: 12px; line-height: 1.45; }
 .ajc-runbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px; padding-top: 2px; }
 .ajc-runbar-note { color: var(--dsw-alias-label-secondary); font-size: 13px; display: flex; align-items: center; gap: 8px; }
 .ajc-runbar-actions { display: flex; gap: 9px; align-items: center; }
@@ -256,7 +292,7 @@ window.__ModuleLoader__.load({
   .ajc-card { padding: 16px; border-radius: 14px; }
   .ajc-hero { align-items: flex-start; gap: 13px; }
   .ajc-hero-icon { width: 46px; height: 46px; border-radius: 13px; }
-  .ajc-hint, .ajc-output-hint { margin-left: 0; }
+  .ajc-hint, .ajc-output-hint, .ajc-format-section { margin-left: 0; }
   .ajc-output-row { margin-left: 0; }
   .ajc-job-summary { margin-left: 0; }
   .ajc-runbar { align-items: stretch; }
@@ -291,6 +327,7 @@ window.__ModuleLoader__.load({
         trash: h("g", null, h("path", { d: "M5 7h14M9 7V4.5h6V7M7 7l.8 12h8.4L17 7M10 10.5v5M14 10.5v5" })),
         refresh: h("path", { d: "M19 8V4m0 0h-4m4 0-3.2 3.2A7.5 7.5 0 1 0 19.3 14" }),
         play: h("path", { d: "M8 5.5v13l10.5-6.5L8 5.5Z", fill: "currentColor", stroke: "none" }),
+        playExternal: h("g", null, h("rect", { x: 3.5, y: 5, width: 17, height: 14, rx: 2.5 }), h("path", { d: "M10 9v6l5-3-5-3Z", fill: "currentColor", stroke: "none" })),
         pause: h("path", { d: "M8.5 5.5v13M15.5 5.5v13", strokeWidth: 3.2 }),
       };
       return h("svg", common, paths[name] || paths.info);
@@ -361,7 +398,9 @@ window.__ModuleLoader__.load({
       const isLoadingPreview = playback.previewLoadingKey === resultKey;
       const isPlayingPreview = isActivePreview && playback.previewPlaying;
       const isRevealing = playback.revealLoadingKey === resultKey;
+      const isOpeningPlayer = playback.externalLoadingKey === resultKey;
       const previewError = playback.previewError && playback.previewError.key === resultKey ? playback.previewError.message : "";
+      const externalError = playback.externalError && playback.externalError.key === resultKey ? playback.externalError.message : "";
       const revealError = playback.revealError && playback.revealError.key === resultKey ? playback.revealError.message : "";
       const playLabel = isPlayingPreview ? t("pause") : t("playButton");
       return h("li", { className: "ajc-job-item" },
@@ -390,6 +429,15 @@ window.__ModuleLoader__.load({
                 isLoadingPreview ? t("preparingPlayback") : playLabel),
                 h("button", {
                   type: "button", className: "ajc-btn small ajc-result-btn",
+                  disabled: isOpeningPlayer,
+                  "aria-label": `${t("systemPlay")}: ${item.name}`,
+                  title: t("systemPlayTitle"),
+                  onClick: () => playback.playExternal(jobId, item.id, resultKey),
+                },
+                h(Icon, { name: isOpeningPlayer ? "spinner" : "playExternal", size: 15, className: isOpeningPlayer ? "ajc-spin" : "" }),
+                isOpeningPlayer ? t("openingPlayer") : t("systemPlay")),
+                h("button", {
+                  type: "button", className: "ajc-btn small ajc-result-btn",
                   disabled: isRevealing,
                   "aria-label": `${t("openFolder")}: ${item.name}`,
                   onClick: () => playback.reveal(jobId, item.id, resultKey),
@@ -397,6 +445,7 @@ window.__ModuleLoader__.load({
                 h(Icon, { name: isRevealing ? "spinner" : "folder", size: 15, className: isRevealing ? "ajc-spin" : "" }),
                 isRevealing ? t("openingFolder") : t("openFolder")),
                 previewError ? h("span", { className: "ajc-playback-error", role: "alert" }, t("playback.error", { message: previewError })) : null,
+                externalError ? h("span", { className: "ajc-playback-error", role: "alert" }, t("systemPlayback.error", { message: externalError })) : null,
                 revealError ? h("span", { className: "ajc-playback-error", role: "alert" }, t("notice.error.reveal", { message: revealError })) : null)) : null)));
     }
 
@@ -430,6 +479,7 @@ window.__ModuleLoader__.load({
       const t = useLocale(ctx);
       const [files, setFiles] = useState([]);
       const [outputDir, setOutputDir] = useState("");
+      const [outputFormat, setOutputFormat] = useState("mka");
       const [job, setJob] = useState(null);
       const [picking, setPicking] = useState(false);
       const [pickingDir, setPickingDir] = useState(false);
@@ -443,6 +493,8 @@ window.__ModuleLoader__.load({
       const [previewError, setPreviewError] = useState(null);
       const [revealLoadingKey, setRevealLoadingKey] = useState("");
       const [revealError, setRevealError] = useState(null);
+      const [externalLoadingKey, setExternalLoadingKey] = useState("");
+      const [externalError, setExternalError] = useState(null);
       const audioRef = useRef(null);
       const previewRequestRef = useRef(0);
       const jobRef = useRef(null);
@@ -450,7 +502,11 @@ window.__ModuleLoader__.load({
 
       useEffect(() => {
         let alive = true;
-        request(ctx, "/jobs/current").then((data) => { if (alive && data && data.job) setJob(data.job); }).catch(() => {});
+        request(ctx, "/jobs/current").then((data) => {
+          if (!alive || !data || !data.job) return;
+          setJob(data.job);
+          if (data.job.format === "mka" || data.job.format === "ec3") setOutputFormat(data.job.format);
+        }).catch(() => {});
         return () => { alive = false; };
       }, [ctx]);
 
@@ -511,6 +567,7 @@ window.__ModuleLoader__.load({
         setPreviewPlaying(false);
         setPreviewError(null);
         setRevealError(null);
+        setExternalError(null);
       }, []);
 
       const togglePreview = useCallback(async (jobId, itemId, key) => {
@@ -562,6 +619,19 @@ window.__ModuleLoader__.load({
         }
       }, [ctx]);
 
+      const playExternal = useCallback(async (jobId, itemId, key) => {
+        stopPreview();
+        setExternalError(null);
+        setExternalLoadingKey(key);
+        try {
+          await request(ctx, "/play-system", { method: "POST", body: JSON.stringify({ jobId, itemId }) });
+        } catch (failure) {
+          setExternalError({ key, message: failure.message || String(failure) });
+        } finally {
+          setExternalLoadingKey("");
+        }
+      }, [ctx, stopPreview]);
+
       const addFiles = useCallback(async () => {
         setError("");
         setPicking(true);
@@ -600,11 +670,11 @@ window.__ModuleLoader__.load({
         stopPreview();
         setStarting(true);
         try {
-          const data = await request(ctx, "/jobs", { method: "POST", body: JSON.stringify({ inputs: files, outputDir: outputDir.trim() || null }) });
+          const data = await request(ctx, "/jobs", { method: "POST", body: JSON.stringify({ inputs: files, outputDir: outputDir.trim() || null, outputFormat }) });
           if (data && data.job) setJob(data.job);
         } catch (e) { setError(t("notice.error.start", { message: e.message })); }
         finally { setStarting(false); }
-      }, [ctx, files, outputDir, locked, t, stopPreview]);
+      }, [ctx, files, outputDir, outputFormat, locked, t, stopPreview]);
 
       const cancel = useCallback(async () => {
         if (!running) return;
@@ -618,8 +688,8 @@ window.__ModuleLoader__.load({
       }, [ctx, running, t]);
 
       const playbackApi = {
-        previewKey, previewPlaying, previewLoadingKey, previewError, revealLoadingKey, revealError,
-        toggle: togglePreview, reveal: revealResult,
+        previewKey, previewPlaying, previewLoadingKey, previewError, revealLoadingKey, revealError, externalLoadingKey, externalError,
+        toggle: togglePreview, reveal: revealResult, playExternal,
       };
 
       return h("div", { className: "ajc-panel" },
@@ -659,7 +729,21 @@ window.__ModuleLoader__.load({
                 placeholder: t("output.placeholder"), "aria-label": t("step.output"), onChange: (e) => setOutputDir(e.target.value) }),
               h("button", { type: "button", className: "ajc-btn", onClick: chooseFolder, disabled: locked || pickingDir, "aria-busy": pickingDir },
                 h(Icon, { name: pickingDir ? "spinner" : "folder", size: 17, className: pickingDir ? "ajc-spin" : "" }), pickingDir ? t("choosingFolder") : t("chooseFolder")),
-              outputDir ? h("button", { type: "button", className: "ajc-btn ghost small", onClick: () => setOutputDir(""), disabled: locked }, t("useSource")) : null)),
+              outputDir ? h("button", { type: "button", className: "ajc-btn ghost small", onClick: () => setOutputDir(""), disabled: locked }, t("useSource")) : null),
+            h("div", { className: "ajc-format-section" },
+              h("span", { className: "ajc-field-label", id: "ajc-format-label" }, t("format.label")),
+              h("div", { className: "ajc-format-options", role: "radiogroup", "aria-labelledby": "ajc-format-label" },
+                [["mka", "format.mka", "format.mkaHint"], ["ec3", "format.ec3", "format.ec3Hint"]].map(([value, titleKey, hintKey]) => {
+                  const selected = outputFormat === value;
+                  return h("label", { key: value, className: `ajc-format-option${selected ? " selected" : ""}${locked ? " disabled" : ""}` },
+                    h("input", {
+                      type: "radio", name: "ajc-output-format", value, checked: selected, disabled: locked,
+                      onChange: () => setOutputFormat(value),
+                      style: { position: "absolute", opacity: 0, pointerEvents: "none" },
+                    }),
+                    h("span", { className: "ajc-radio-dot", "aria-hidden": true }),
+                    h("span", { className: "ajc-format-copy" }, h("strong", null, t(titleKey)), h("span", null, t(hintKey))));
+                })))),
           h("div", { className: "ajc-runbar" },
             h("div", { className: "ajc-runbar-note" }, h(Icon, { name: "wave", size: 20 }),
               files.length ? t("step.run") + ` · ${t("count", { n: files.length })}` : t("step.run")),

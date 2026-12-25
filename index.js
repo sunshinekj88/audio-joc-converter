@@ -42,6 +42,7 @@ function publicJob(job) {
   return {
     id: job.id,
     status: job.status,
+    format: job.outputFormat,
     outputDir: job.outputDir,
     total: job.items.length,
     completed: done,
@@ -99,6 +100,7 @@ export function createAudioJocService(ctx, config = {}) {
   const previewTokens = new Map();
   const previewByItem = new Map();
   const auxiliaryChildren = new Set();
+  const systemPlaybackDirs = new Set();
 
   function pythonEnv() {
     const old = process.env.PYTHONPATH ? path.delimiter + process.env.PYTHONPATH : "";
@@ -122,6 +124,11 @@ export function createAudioJocService(ctx, config = {}) {
       throw new ApiError(400, "自定义输出目录必须是绝对路径。");
     }
     const outputDir = outputDirRaw ? path.resolve(outputDirRaw) : null;
+    const outputFormat = typeof body.outputFormat === "string" && body.outputFormat.trim()
+      ? body.outputFormat.trim().toLowerCase() : "mka";
+    if (outputFormat !== "mka" && outputFormat !== "ec3") {
+      throw new ApiError(400, "输出格式必须是 mka 或 ec3。");
+    }
     if (outputDir) {
       try {
         await mkdir(outputDir, { recursive: true });
@@ -152,7 +159,7 @@ export function createAudioJocService(ctx, config = {}) {
       const stem = sanitizeStem(input);
       let target = "";
       for (let n = 0; n < 10000; n++) {
-        const candidate = path.join(destDir, `${stem}${n ? ` (${n})` : ""}.ec3`);
+        const candidate = path.join(destDir, `${stem}${n ? ` (${n})` : ""}.${outputFormat}`);
         const key = process.platform === "win32" ? candidate.toLowerCase() : candidate;
         if (!reserved.has(key) && !(await exists(candidate))) { target = candidate; reserved.add(key); break; }
       }
@@ -164,7 +171,7 @@ export function createAudioJocService(ctx, config = {}) {
       });
     }
     return {
-      id: randomUUID(), status: "running", outputDir, createdAt: Date.now(),
+      id: randomUUID(), status: "running", outputFormat, outputDir, createdAt: Date.now(),
       startedAt: null, finishedAt: null, items, error: null,
     };
   }
@@ -203,7 +210,7 @@ export function createAudioJocService(ctx, config = {}) {
     return new Promise((resolve) => {
       if (disposed) { resolve({ code: -1, error: "插件已停用" }); return; }
       const args = [
-        "-u", BACKEND, "--input", item.input, "--output", item.output, "--temp-dir", tempDir,
+        "-u", BACKEND, "--input", item.input, "--output", item.output, "--format", job.outputFormat, "--temp-dir", tempDir,
         "--ffmpeg", ffmpeg, "--ffprobe", ffprobe, "--encoder", ENCODER,
       ];
       const child = spawn(python, args, { windowsHide: true, stdio: ["ignore", "pipe", "pipe"], env: pythonEnv() });
@@ -289,11 +296,11 @@ export function createAudioJocService(ctx, config = {}) {
     }
   }
 
-  function runAuxiliary(argv, timeoutMs = 120000) {
+  function runAuxiliary(argv, timeoutMs = 120000, env = process.env) {
     return new Promise((resolve, reject) => {
       let stderr = "";
       let settled = false;
-      const child = spawn(argv[0], argv.slice(1), { windowsHide: true, stdio: ["ignore", "ignore", "pipe"] });
+      const child = spawn(argv[0], argv.slice(1), { windowsHide: true, stdio: ["ignore", "ignore", "pipe"], env });
       auxiliaryChildren.add(child);
       const timer = setTimeout(() => { try { killTree(child); } catch {} }, timeoutMs);
       const finish = (error) => {
@@ -415,6 +422,53 @@ export function createAudioJocService(ctx, config = {}) {
     });
   }
 
+  async function playWithSystemPlayer(body) {
+    const item = resolveResultItem(body);
+    await outputInfo(item);
+    if (process.platform === "win32") {
+      let playbackTarget = item.output;
+      if (path.extname(item.output).toLowerCase() === ".ec3") {
+        // Windows often has no handler for the raw .ec3 extension. Wrap the
+        // already-encoded packets in a temporary MKA so the system's default
+        // Matroska/audio player can play the actual output without re-encoding.
+        await releaseSystemPlaybackDirs();
+        const dir = await mkdtemp(path.join(os.tmpdir(), "dsh-audio-joc-system-"));
+        systemPlaybackDirs.add(dir);
+        const wrapped = path.join(dir, "JOC 默认播放器播放.mka");
+        try {
+          await runAuxiliary([
+            ffmpeg, "-v", "error", "-y", "-i", item.output, "-map", "0:a:0", "-c:a", "copy",
+            "-disposition:a:0", "default", "-f", "matroska", wrapped,
+          ]);
+          playbackTarget = wrapped;
+        } catch (error) {
+          try { await rm(dir, { recursive: true, force: true }); systemPlaybackDirs.delete(dir); } catch {}
+          throw error;
+        }
+      }
+      const script = "$ErrorActionPreference='Stop'; Start-Process -FilePath $env:AJC_AUDIO_JOC_OUTPUT";
+      const encoded = Buffer.from(script, "utf16le").toString("base64");
+      await runAuxiliary(
+        ["powershell.exe", "-NoLogo", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-EncodedCommand", encoded],
+        30000,
+        { ...process.env, AJC_AUDIO_JOC_OUTPUT: playbackTarget },
+      );
+      return;
+    }
+    const command = process.platform === "darwin" ? "open" : "xdg-open";
+    await new Promise((resolve, reject) => {
+      const child = spawn(command, [item.output], { detached: true, stdio: "ignore" });
+      child.once("error", reject);
+      child.once("spawn", () => { child.unref(); resolve(); });
+    });
+  }
+
+  async function releaseSystemPlaybackDirs() {
+    for (const dir of Array.from(systemPlaybackDirs)) {
+      try { await rm(dir, { recursive: true, force: true }); systemPlaybackDirs.delete(dir); } catch {}
+    }
+  }
+
   async function runJob(job) {
     let tempDir = null;
     try {
@@ -531,7 +585,7 @@ export function createAudioJocService(ctx, config = {}) {
     try {
       if (route === `${API_BASE}/health`) {
         if (request.method !== "GET") return json({ error: "Method not allowed" }, 405);
-        return json({ ok: true, version: "1.1.0", api: API_BASE, maxFiles: MAX_FILES, maxDurationSeconds: 600 });
+        return json({ ok: true, version: "1.2.0", api: API_BASE, maxFiles: MAX_FILES, maxDurationSeconds: 600 });
       }
       if (route === `${API_BASE}/pick-files`) {
         if (request.method !== "POST") return json({ error: "Method not allowed" }, 405);
@@ -557,6 +611,13 @@ export function createAudioJocService(ctx, config = {}) {
         let body;
         try { body = await request.json(); } catch { return json({ error: "请求格式无效" }, 400); }
         await revealOutput(body);
+        return json({ ok: true });
+      }
+      if (route === `${API_BASE}/play-system`) {
+        if (request.method !== "POST") return json({ error: "Method not allowed" }, 405);
+        let body;
+        try { body = await request.json(); } catch { return json({ error: "请求格式无效" }, 400); }
+        await playWithSystemPlayer(body);
         return json({ ok: true });
       }
       if (route === `${API_BASE}/jobs` && request.method === "POST") {
@@ -612,6 +673,7 @@ export function createAudioJocService(ctx, config = {}) {
       { kind: "exact", path: `${API_BASE}/pick-files`, auth: "required", handler: handleNode },
       { kind: "exact", path: `${API_BASE}/playback`, auth: "required", handler: handleNode },
       { kind: "exact", path: `${API_BASE}/reveal`, auth: "required", handler: handleNode },
+      { kind: "exact", path: `${API_BASE}/play-system`, auth: "required", handler: handleNode },
       { kind: "exact", path: `${API_BASE}/jobs`, auth: "required", handler: handleNode },
       { kind: "exact", path: `${API_BASE}/jobs/current`, auth: "required", handler: handleNode },
       { kind: "exact", path: `${API_BASE}/jobs/cancel`, auth: "required", handler: handleNode },
@@ -627,6 +689,7 @@ export function createAudioJocService(ctx, config = {}) {
     auxiliaryChildren.clear();
     previewTokens.clear();
     previewByItem.clear();
+    await releaseSystemPlaybackDirs();
     activeChild = null;
     dialogChild = null;
   }

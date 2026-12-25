@@ -1,9 +1,9 @@
 {
   "name": "@local/audio-joc-converter",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "private": true,
   "type": "module",
-  "description": "Batch-convert music files into object-coded E-AC-3 JOC streams.",
+  "description": "Batch-convert music files into object-coded E-AC-3 JOC streams as metadata-preserving MKA or raw EC3.",
   "exports": {
     ".": "./index.js",
     "./client": "./client.js",
