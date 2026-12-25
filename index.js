@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { mkdtemp, readdir, rm, stat, mkdir, access } from "node:fs/promises";
+import { mkdtemp, readFile, rm, stat, mkdir, access } from "node:fs/promises";
 import { constants as fsConstants } from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -96,6 +96,9 @@ export function createAudioJocService(ctx, config = {}) {
   let dialogOpen = false;
   let planning = false;
   let disposed = false;
+  const previewTokens = new Map();
+  const previewByItem = new Map();
+  const auxiliaryChildren = new Set();
 
   function pythonEnv() {
     const old = process.env.PYTHONPATH ? path.delimiter + process.env.PYTHONPATH : "";
@@ -264,6 +267,154 @@ export function createAudioJocService(ctx, config = {}) {
     }
   }
 
+  function resolveResultItem(body) {
+    if (!body || typeof body.jobId !== "string" || typeof body.itemId !== "string") {
+      throw new ApiError(400, "缺少转换任务或结果项标识。");
+    }
+    const job = jobs.get(body.jobId);
+    if (!job) throw new ApiError(404, "转换任务不存在或已过期。");
+    const item = job.items.find((entry) => entry.id === body.itemId);
+    if (!item) throw new ApiError(404, "找不到对应的转换结果。");
+    if (item.status !== "done") throw new ApiError(409, "只能播放或打开已完成的输出。");
+    return item;
+  }
+
+  async function outputInfo(item) {
+    try {
+      const info = await stat(item.output);
+      if (!info.isFile()) throw new Error("not a file");
+      return info;
+    } catch {
+      throw new ApiError(404, "输出文件不存在，可能已被移动或删除。");
+    }
+  }
+
+  function runAuxiliary(argv, timeoutMs = 120000) {
+    return new Promise((resolve, reject) => {
+      let stderr = "";
+      let settled = false;
+      const child = spawn(argv[0], argv.slice(1), { windowsHide: true, stdio: ["ignore", "ignore", "pipe"] });
+      auxiliaryChildren.add(child);
+      const timer = setTimeout(() => { try { killTree(child); } catch {} }, timeoutMs);
+      const finish = (error) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        auxiliaryChildren.delete(child);
+        if (error) reject(error); else resolve();
+      };
+      child.stderr.setEncoding("utf8");
+      child.stderr.on("data", (chunk) => { stderr = (stderr + chunk).slice(-8000); });
+      child.on("error", (error) => finish(error));
+      child.on("close", (code) => {
+        if (code === 0) finish();
+        else {
+          const detail = stderr.trim().split(/\r?\n/).filter(Boolean).slice(-1)[0];
+          finish(new Error(detail || `FFmpeg 退出码 ${code}`));
+        }
+      });
+    });
+  }
+
+  async function preparePreview(body) {
+    const item = resolveResultItem(body);
+    const info = await outputInfo(item);
+    const cacheKey = `${body.jobId}:${body.itemId}:${info.mtimeMs}:${info.size}`;
+    const existingToken = previewByItem.get(cacheKey);
+    if (existingToken) {
+      const existing = previewTokens.get(existingToken);
+      if (existing) {
+        return { token: existingToken, url: `${API_BASE}/playback?token=${existingToken}` };
+      }
+      previewByItem.delete(cacheKey);
+      previewTokens.delete(existingToken);
+    }
+    const token = randomUUID();
+    const previewDir = await mkdtemp(path.join(os.tmpdir(), "dsh-audio-joc-preview-"));
+    const previewFile = path.join(previewDir, "preview.mp3");
+    const args = [
+      ffmpeg, "-v", "error", "-y", "-i", item.output, "-map", "0:a:0", "-vn",
+      "-ac", "2", "-ar", "48000", "-c:a", "libmp3lame", "-b:a", "192k",
+      "-id3v2_version", "3", "-metadata", `title=${item.name}`, previewFile,
+    ];
+    try {
+      await runAuxiliary(args);
+      const data = await readFile(previewFile);
+      if (!data.length) throw new Error("未生成预览音频");
+      // Keep audition audio in memory only. Chromium can retain file handles
+      // after an <audio> element is removed, which would make temp cleanup flaky.
+      previewTokens.set(token, { data, key: cacheKey });
+      previewByItem.set(cacheKey, token);
+      while (previewTokens.size > 8) {
+        const oldest = previewTokens.keys().next().value;
+        const stale = previewTokens.get(oldest);
+        previewTokens.delete(oldest);
+        if (stale && previewByItem.get(stale.key) === oldest) previewByItem.delete(stale.key);
+      }
+    } catch (error) {
+      throw new ApiError(500, `无法生成播放预览：${error instanceof Error ? error.message : String(error)}`);
+    } finally {
+      try { await rm(previewDir, { recursive: true, force: true }); } catch {}
+    }
+    return { token, url: `${API_BASE}/playback?token=${token}` };
+  }
+
+  async function servePreview(token, rangeHeader, headOnly) {
+    const entry = token ? previewTokens.get(token) : null;
+    if (!entry) throw new ApiError(404, "播放预览不存在或已过期，请重新点击播放。");
+    const data = entry.data;
+    const size = data.length;
+    if (!size) throw new ApiError(503, "播放预览暂时不可用。");
+    let start = 0;
+    let end = size - 1;
+    let status = 200;
+    if (rangeHeader) {
+      const match = /^bytes=(\d*)-(\d*)$/.exec(String(rangeHeader).trim());
+      if (match && (match[1] || match[2])) {
+        if (!match[1]) {
+          const suffix = Number(match[2]);
+          start = Math.max(0, size - suffix);
+        } else {
+          start = Number(match[1]);
+          if (match[2]) end = Math.min(size - 1, Number(match[2]));
+        }
+        if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || start > end || start >= size) {
+          return new Response(null, { status: 416, headers: { "content-range": `bytes */${size}`, "accept-ranges": "bytes", "cache-control": "no-store" } });
+        }
+        status = 206;
+      }
+    }
+    const length = end - start + 1;
+    const headers = {
+      "content-type": "audio/mpeg",
+      "accept-ranges": "bytes",
+      "content-length": String(length),
+      "content-range": `bytes ${start}-${end}/${size}`,
+      "cache-control": "no-store",
+    };
+    if (headOnly) return new Response(null, { status, headers });
+    return new Response(data.subarray(start, end + 1), { status, headers });
+  }
+
+  async function revealOutput(body) {
+    const item = resolveResultItem(body);
+    await outputInfo(item);
+    let command;
+    let args;
+    if (process.platform === "win32") { command = "explorer.exe"; args = [`/select,"${item.output}"`]; }
+    else if (process.platform === "darwin") { command = "open"; args = ["-R", item.output]; }
+    else { command = "xdg-open"; args = [path.dirname(item.output)]; }
+    await new Promise((resolve, reject) => {
+      // Explorer parses its raw command line rather than argv: keep /select,"<path>"
+      // as one verbatim token so spaces and commas select the file instead of Documents.
+      const options = { detached: true, stdio: "ignore", windowsHide: false };
+      if (process.platform === "win32") options.windowsVerbatimArguments = true;
+      const child = spawn(command, args, options);
+      child.once("error", reject);
+      child.once("spawn", () => { child.unref(); resolve(); });
+    });
+  }
+
   async function runJob(job) {
     let tempDir = null;
     try {
@@ -380,7 +531,7 @@ export function createAudioJocService(ctx, config = {}) {
     try {
       if (route === `${API_BASE}/health`) {
         if (request.method !== "GET") return json({ error: "Method not allowed" }, 405);
-        return json({ ok: true, version: "1.0.0", api: API_BASE, maxFiles: MAX_FILES, maxDurationSeconds: 600 });
+        return json({ ok: true, version: "1.1.0", api: API_BASE, maxFiles: MAX_FILES, maxDurationSeconds: 600 });
       }
       if (route === `${API_BASE}/pick-files`) {
         if (request.method !== "POST") return json({ error: "Method not allowed" }, 405);
@@ -388,6 +539,25 @@ export function createAudioJocService(ctx, config = {}) {
         try { const body = await request.json(); locale = body && typeof body.locale === "string" ? body.locale : locale; } catch {}
         try { const picked = await pickFiles(locale); return json(picked); }
         catch (error) { return json({ error: `无法打开文件选择器：${error.message}` }, 500); }
+      }
+      if (route === `${API_BASE}/playback`) {
+        if (request.method === "POST") {
+          let body;
+          try { body = await request.json(); } catch { return json({ error: "请求格式无效" }, 400); }
+          const preview = await preparePreview(body);
+          return json({ url: preview.url, mediaType: "audio/mpeg" });
+        }
+        if (request.method === "GET" || request.method === "HEAD") {
+          return await servePreview(url.searchParams.get("token") || "", request.headers.get("range"), request.method === "HEAD");
+        }
+        return json({ error: "Method not allowed" }, 405);
+      }
+      if (route === `${API_BASE}/reveal`) {
+        if (request.method !== "POST") return json({ error: "Method not allowed" }, 405);
+        let body;
+        try { body = await request.json(); } catch { return json({ error: "请求格式无效" }, 400); }
+        await revealOutput(body);
+        return json({ ok: true });
       }
       if (route === `${API_BASE}/jobs` && request.method === "POST") {
         if (Number(request.headers.get("content-length") || 0) > 1_000_000) return json({ error: "请求过大" }, 413);
@@ -440,6 +610,8 @@ export function createAudioJocService(ctx, config = {}) {
     return [
       { kind: "exact", path: `${API_BASE}/health`, auth: "required", handler: handleNode },
       { kind: "exact", path: `${API_BASE}/pick-files`, auth: "required", handler: handleNode },
+      { kind: "exact", path: `${API_BASE}/playback`, auth: "required", handler: handleNode },
+      { kind: "exact", path: `${API_BASE}/reveal`, auth: "required", handler: handleNode },
       { kind: "exact", path: `${API_BASE}/jobs`, auth: "required", handler: handleNode },
       { kind: "exact", path: `${API_BASE}/jobs/current`, auth: "required", handler: handleNode },
       { kind: "exact", path: `${API_BASE}/jobs/cancel`, auth: "required", handler: handleNode },
@@ -451,6 +623,10 @@ export function createAudioJocService(ctx, config = {}) {
     if (activeJob) activeJob.cancelRequested = true;
     if (activeChild) killTree(activeChild);
     if (dialogChild) { try { dialogChild.kill(); } catch {} }
+    for (const child of auxiliaryChildren) { try { killTree(child); } catch {} }
+    auxiliaryChildren.clear();
+    previewTokens.clear();
+    previewByItem.clear();
     activeChild = null;
     dialogChild = null;
   }

@@ -55,6 +55,15 @@ window.__ModuleLoader__.load({
       "item.running": "Converting",
       "item.size": "{size} MB",
       "item.saved": "Saved to:",
+      "play": "Play",
+      "playButton": "Play (stereo preview)",
+      "pause": "Pause",
+      "preparingPlayback": "Preparing…",
+      "playTitle": "Play a stereo browser preview decoded from this E‑AC‑3 JOC output",
+      "openFolder": "Open folder",
+      "openingFolder": "Opening…",
+      "playback.error": "Playback failed: {message}",
+      "notice.error.reveal": "Could not open the folder: {message}",
       "stage.preparing": "Analysing audio",
       "stage.mastering": "Building spatial objects",
       "stage.rendering_core": "Rendering 5.1 core",
@@ -120,6 +129,15 @@ window.__ModuleLoader__.load({
       "item.running": "转换中",
       "item.size": "{size} MB",
       "item.saved": "保存到：",
+      "play": "播放",
+      "playButton": "播放（立体声试听）",
+      "pause": "暂停",
+      "preparingPlayback": "正在准备…",
+      "playTitle": "播放由该 E‑AC‑3 JOC 输出解码的立体声试听预览",
+      "openFolder": "打开所在目录",
+      "openingFolder": "正在打开…",
+      "playback.error": "播放失败：{message}",
+      "notice.error.reveal": "无法打开所在目录：{message}",
       "stage.preparing": "正在分析音频",
       "stage.mastering": "正在构建空间对象",
       "stage.rendering_core": "正在渲染 5.1 核心",
@@ -224,6 +242,10 @@ window.__ModuleLoader__.load({
 .ajc-item-progress { margin-top: 8px; }
 .ajc-item-output { margin-top: 5px; font-size: 12px; color: var(--dsw-alias-label-secondary); overflow-wrap: anywhere; }
 .ajc-item-output strong { color: var(--dsw-alias-label-primary); font-weight: 550; }
+.ajc-result-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 9px; }
+.ajc-result-btn { min-height: 30px; padding: 4px 10px; }
+.ajc-result-btn.play { color: var(--dsw-alias-brand-primary); border-color: var(--dsw-alias-brand-primary); }
+.ajc-playback-error { color: var(--dsw-alias-state-error-primary); font-size: 12px; overflow-wrap: anywhere; }
 .ajc-job-empty { margin: 10px 0 2px 34px; color: var(--dsw-alias-label-secondary); font-size: 13px; }
 .ajc-footnote { color: var(--dsw-alias-label-secondary); font-size: 12px; text-align: center; margin-top: 22px; }
 .ajc-side-action { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 8px; border-radius: 8px; border: 0; background: transparent; color: var(--dsw-alias-label-secondary); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
@@ -268,6 +290,8 @@ window.__ModuleLoader__.load({
         clock: h("g", null, h("circle", { cx: 12, cy: 12, r: 8.5 }), h("path", { d: "M12 7.5V12l3 2" })),
         trash: h("g", null, h("path", { d: "M5 7h14M9 7V4.5h6V7M7 7l.8 12h8.4L17 7M10 10.5v5M14 10.5v5" })),
         refresh: h("path", { d: "M19 8V4m0 0h-4m4 0-3.2 3.2A7.5 7.5 0 1 0 19.3 14" }),
+        play: h("path", { d: "M8 5.5v13l10.5-6.5L8 5.5Z", fill: "currentColor", stroke: "none" }),
+        pause: h("path", { d: "M8.5 5.5v13M15.5 5.5v13", strokeWidth: 3.2 }),
       };
       return h("svg", common, paths[name] || paths.info);
     }
@@ -316,7 +340,7 @@ window.__ModuleLoader__.load({
       }, h("span", { style: { display: "inline-flex" } }, h(Icon, { name: "wave", size: 18 })), wide === false ? null : "JOC");
     }
 
-    function JobItem({ item, t }) {
+    function JobItem({ item, jobId, t, playback }) {
       const statusText = t("item." + item.status);
       let statusIcon = "clock";
       if (item.status === "running") statusIcon = "spinner";
@@ -332,6 +356,14 @@ window.__ModuleLoader__.load({
       else if (item.status === "cancelled") detail = t("item.cancelled");
       else if (item.status === "running") detail = `${detail} · ${Math.round(percent)}%`;
       else detail = t("item.queued");
+      const resultKey = `${jobId}:${item.id}`;
+      const isActivePreview = playback.previewKey === resultKey;
+      const isLoadingPreview = playback.previewLoadingKey === resultKey;
+      const isPlayingPreview = isActivePreview && playback.previewPlaying;
+      const isRevealing = playback.revealLoadingKey === resultKey;
+      const previewError = playback.previewError && playback.previewError.key === resultKey ? playback.previewError.message : "";
+      const revealError = playback.revealError && playback.revealError.key === resultKey ? playback.revealError.message : "";
+      const playLabel = isPlayingPreview ? t("pause") : t("playButton");
       return h("li", { className: "ajc-job-item" },
         h("div", { className: "ajc-job-row" },
           h("div", { className: `ajc-item-status ${item.status}`, title: statusText },
@@ -344,10 +376,31 @@ window.__ModuleLoader__.load({
             showProgress ? h("div", { className: "ajc-item-progress" },
               h("div", { className: "ajc-progress", role: "progressbar", "aria-label": t("job.current", { name: item.name }), "aria-valuemin": 0, "aria-valuemax": 100, "aria-valuenow": Math.round(percent) },
                 h("div", { className: "ajc-progress-fill", style: { width: `${percent}%` } }))) : null,
-            item.status === "done" ? h("div", { className: "ajc-item-output" }, h("strong", null, t("item.saved")), " ", item.output) : null)));
+            item.status === "done" ? h(React.Fragment, null,
+              h("div", { className: "ajc-item-output" }, h("strong", null, t("item.saved")), " ", item.output),
+              h("div", { className: "ajc-result-actions" },
+                h("button", {
+                  type: "button", className: "ajc-btn small ajc-result-btn play",
+                  disabled: isLoadingPreview, "aria-pressed": isPlayingPreview,
+                  "aria-label": `${playLabel} ${item.name}`,
+                  title: t("playTitle"),
+                  onClick: () => playback.toggle(jobId, item.id, resultKey),
+                },
+                h(Icon, { name: isLoadingPreview ? "spinner" : isPlayingPreview ? "pause" : "play", size: 14, className: isLoadingPreview ? "ajc-spin" : "" }),
+                isLoadingPreview ? t("preparingPlayback") : playLabel),
+                h("button", {
+                  type: "button", className: "ajc-btn small ajc-result-btn",
+                  disabled: isRevealing,
+                  "aria-label": `${t("openFolder")}: ${item.name}`,
+                  onClick: () => playback.reveal(jobId, item.id, resultKey),
+                },
+                h(Icon, { name: isRevealing ? "spinner" : "folder", size: 15, className: isRevealing ? "ajc-spin" : "" }),
+                isRevealing ? t("openingFolder") : t("openFolder")),
+                previewError ? h("span", { className: "ajc-playback-error", role: "alert" }, t("playback.error", { message: previewError })) : null,
+                revealError ? h("span", { className: "ajc-playback-error", role: "alert" }, t("notice.error.reveal", { message: revealError })) : null)) : null)));
     }
 
-    function JobCard({ job, t }) {
+    function JobCard({ job, t, playback }) {
       if (!job) return h("section", { className: "ajc-card job", "aria-label": t("job.title") },
         h("div", { className: "ajc-card-head" }, h("h2", { className: "ajc-card-title" }, h("span", { className: "ajc-number" }, "3"), t("job.title")),
           h("span", { className: "ajc-badge queued" }, t("job.idle"))),
@@ -370,7 +423,7 @@ window.__ModuleLoader__.load({
             h("span", { style: { fontVariantNumeric: "tabular-nums" } }, `${Math.round(job.overallProgress)}%`)),
           h("div", { className: "ajc-progress", role: "progressbar", "aria-label": t("job.progressLabel"), "aria-valuemin": 0, "aria-valuemax": 100, "aria-valuenow": Math.round(job.overallProgress) },
             h("div", { className: `ajc-progress-fill ${tone}`, style: { width: `${job.overallProgress}%` } }))),
-        h("ul", { className: "ajc-job-list" }, job.items.map((item) => h(JobItem, { key: item.id, item, t }))));
+        h("ul", { className: "ajc-job-list" }, job.items.map((item) => h(JobItem, { key: item.id, item, jobId: job.id, t, playback }))));
     }
 
     function Panel({ ctx }) {
@@ -383,6 +436,15 @@ window.__ModuleLoader__.load({
       const [starting, setStarting] = useState(false);
       const [cancelling, setCancelling] = useState(false);
       const [error, setError] = useState("");
+      const [previewUrl, setPreviewUrl] = useState("");
+      const [previewKey, setPreviewKey] = useState("");
+      const [previewLoadingKey, setPreviewLoadingKey] = useState("");
+      const [previewPlaying, setPreviewPlaying] = useState(false);
+      const [previewError, setPreviewError] = useState(null);
+      const [revealLoadingKey, setRevealLoadingKey] = useState("");
+      const [revealError, setRevealError] = useState(null);
+      const audioRef = useRef(null);
+      const previewRequestRef = useRef(0);
       const jobRef = useRef(null);
       jobRef.current = job;
 
@@ -410,8 +472,96 @@ window.__ModuleLoader__.load({
         return () => { alive = false; if (timer) window.clearTimeout(timer); };
       }, [ctx, job && job.id, job && job.status]);
 
+      useEffect(() => {
+        if (!previewUrl || !previewKey) return undefined;
+        const audio = audioRef.current;
+        if (!audio) return undefined;
+        let cancelled = false;
+        setPreviewError(null);
+        const started = audio.play();
+        if (started && typeof started.catch === "function") {
+          started.catch((failure) => {
+            if (cancelled || (failure && failure.name === "AbortError")) return;
+            setPreviewPlaying(false);
+            setPreviewLoadingKey("");
+            setPreviewError({ key: previewKey, message: failure && failure.message ? failure.message : String(failure) });
+          });
+        }
+        return () => { cancelled = true; };
+      }, [previewUrl, previewKey]);
+
+      useEffect(() => {
+        const audio = audioRef.current;
+        return () => {
+          previewRequestRef.current += 1;
+          if (audio) { try { audio.pause(); audio.removeAttribute("src"); audio.load(); } catch {} }
+        };
+      }, []);
+
       const running = Boolean(job && job.status === "running");
       const locked = running || starting;
+
+      const stopPreview = useCallback(() => {
+        previewRequestRef.current += 1;
+        const audio = audioRef.current;
+        if (audio) { try { audio.pause(); audio.removeAttribute("src"); } catch {} }
+        setPreviewUrl("");
+        setPreviewKey("");
+        setPreviewLoadingKey("");
+        setPreviewPlaying(false);
+        setPreviewError(null);
+        setRevealError(null);
+      }, []);
+
+      const togglePreview = useCallback(async (jobId, itemId, key) => {
+        if (previewLoadingKey === key) return;
+        const requestId = ++previewRequestRef.current;
+        const audio = audioRef.current;
+        setPreviewError(null);
+        if (previewKey === key && previewUrl && audio) {
+          if (audio.paused) {
+            setPreviewLoadingKey(key);
+            try { await audio.play(); }
+            catch (failure) {
+              if (requestId !== previewRequestRef.current) return;
+              setPreviewLoadingKey("");
+              setPreviewError({ key, message: failure && failure.message ? failure.message : String(failure) });
+            }
+          } else {
+            audio.pause();
+          }
+          return;
+        }
+        if (audio) audio.pause();
+        setPreviewPlaying(false);
+        setPreviewKey(key);
+        setPreviewUrl("");
+        setPreviewLoadingKey(key);
+        try {
+          const data = await request(ctx, "/playback", { method: "POST", body: JSON.stringify({ jobId, itemId }) });
+          if (requestId !== previewRequestRef.current) return;
+          if (!data || !data.url) throw new Error("missing preview URL");
+          setPreviewKey(key);
+          setPreviewUrl(data.url);
+        } catch (failure) {
+          if (requestId !== previewRequestRef.current) return;
+          setPreviewLoadingKey("");
+          setPreviewError({ key, message: failure.message || String(failure) });
+        }
+      }, [ctx, previewKey, previewUrl, previewLoadingKey]);
+
+      const revealResult = useCallback(async (jobId, itemId, key) => {
+        setRevealError(null);
+        setRevealLoadingKey(key);
+        try {
+          await request(ctx, "/reveal", { method: "POST", body: JSON.stringify({ jobId, itemId }) });
+        } catch (failure) {
+          setRevealError({ key, message: failure.message || String(failure) });
+        } finally {
+          setRevealLoadingKey("");
+        }
+      }, [ctx]);
+
       const addFiles = useCallback(async () => {
         setError("");
         setPicking(true);
@@ -447,13 +597,14 @@ window.__ModuleLoader__.load({
       const start = useCallback(async () => {
         if (!files.length || locked) return;
         setError("");
+        stopPreview();
         setStarting(true);
         try {
           const data = await request(ctx, "/jobs", { method: "POST", body: JSON.stringify({ inputs: files, outputDir: outputDir.trim() || null }) });
           if (data && data.job) setJob(data.job);
         } catch (e) { setError(t("notice.error.start", { message: e.message })); }
         finally { setStarting(false); }
-      }, [ctx, files, outputDir, locked, t]);
+      }, [ctx, files, outputDir, locked, t, stopPreview]);
 
       const cancel = useCallback(async () => {
         if (!running) return;
@@ -465,6 +616,11 @@ window.__ModuleLoader__.load({
         } catch (e) { setError(t("notice.error.cancel", { message: e.message })); }
         finally { setCancelling(false); }
       }, [ctx, running, t]);
+
+      const playbackApi = {
+        previewKey, previewPlaying, previewLoadingKey, previewError, revealLoadingKey, revealError,
+        toggle: togglePreview, reveal: revealResult,
+      };
 
       return h("div", { className: "ajc-panel" },
         h("div", { className: "ajc-shell" },
@@ -513,8 +669,15 @@ window.__ModuleLoader__.load({
               h("button", { type: "button", className: "ajc-btn primary run", onClick: start, disabled: !files.length || locked, "aria-busy": starting },
                 h(Icon, { name: starting ? "spinner" : job && job.status !== "running" ? "refresh" : "wave", size: 18, className: starting ? "ajc-spin" : "" }),
                 starting ? t("starting") : job && job.status !== "running" ? t("rerun") : t("convert")))),
-          h(JobCard, { job, t }),
-          h("div", { className: "ajc-footnote" }, "E‑AC‑3 JOC · 48 kHz · 12 objects + LFE")));
+          h(JobCard, { job, t, playback: playbackApi }),
+          h("div", { className: "ajc-footnote" }, "E‑AC‑3 JOC · 48 kHz · 12 objects + LFE")),
+        h("audio", {
+          ref: audioRef, src: previewUrl || undefined, preload: "none", hidden: true,
+          onPlaying: () => { setPreviewPlaying(true); setPreviewLoadingKey(""); setPreviewError(null); },
+          onPause: () => setPreviewPlaying(false),
+          onEnded: () => { setPreviewPlaying(false); setPreviewLoadingKey(""); if (audioRef.current) { try { audioRef.current.currentTime = 0; } catch {} } },
+          onError: () => { if (previewUrl) { setPreviewPlaying(false); setPreviewLoadingKey(""); setPreviewError({ key: previewKey, message: "audio element error" }); } },
+        }));
     }
 
     return {
