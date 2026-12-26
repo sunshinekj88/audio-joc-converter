@@ -17,7 +17,7 @@ const downloaded = await ensureMacRuntime();
 assert.equal(process.platform, "darwin");
 assert.equal(downloaded.downloaded, true);
 assert.equal(downloaded.root, macRuntimeDirectory());
-assert.ok(path.basename(downloaded.root).startsWith(`v${MAC_RUNTIME_VERSION}`));
+assert.equal(path.basename(path.dirname(downloaded.root)), `v${MAC_RUNTIME_VERSION}`);
 console.log(JSON.stringify({ event: "release-runtime-downloaded", arch: process.arch, version: MAC_RUNTIME_VERSION, cacheDirectory: downloaded.root }));
 
 const svc = createAudioJocService({}, {});
