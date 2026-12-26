@@ -4,6 +4,20 @@
 
 在当前 DSH 页面的侧栏底部点击 **JOC**，打开批量转换面板。本插件把输入的**立体声（2 声道）音乐转换为 5.1 声道 E‑AC‑3 + Atmos 兼容对象音频**：输出为 48 kHz、6 声道的 E‑AC‑3 核心，并带 Atmos 兼容的 JOC 动态对象元数据。
 
+## 跨平台运行时与依赖选择
+
+v1.8.0 的 Host 会在创建转换任务时检查 `process.platform` 与 `process.arch`，自动选择当前系统的依赖，不需要用户编辑配置：
+
+| 系统 / 架构 | 使用的 JOC 编码器 | Python、NumPy、SciPy | FFmpeg / FFprobe |
+| --- | --- | --- | --- |
+| Windows x64 | 随包 `bin/dolby-atmos-encoder.exe` | 系统 `python` 与随包 `vendor/pydeps` | PATH 中的 `ffmpeg` / `ffprobe` |
+| macOS Apple Silicon arm64 | 对应架构的原生 Mach-O，下载到用户缓存 | 运行时归档内 CPython 3.12.16 + NumPy 2.5.5 + SciPy 1.18.1 | 自动寻找 Homebrew/MacPorts/系统 PATH 中的已安装版本 |
+| macOS Intel x64 | 对应架构的原生 Mach-O，下载到用户缓存 | 同上，使用 x86_64 归档 | 同上 |
+
+macOS 首次转换会从 GitHub Releases 的 `runtime-v1.8.0` 下载 `audio-joc-darwin-arm64-v1.8.0.tar.gz` 或 `audio-joc-darwin-x64-v1.8.0.tar.gz`。归档在 `~/Library/Caches/audio-joc-converter/runtimes/v1.8.0/darwin-<arch>/` 安装；下载必须同时匹配 `runtime.js` 中固定的 SHA-256 与字节数，然后才用系统 `/usr/bin/tar` 解压，校验 Python 解释器、编码器及 NumPy/SciPy 文件存在后原子落入缓存并写入版本标记。校验失败不会安装或执行归档内容；下次启动或下一次转换可重试，成功的缓存可离线复用。首次下载需要访问 `github.com` 与 GitHub 的 Release 下载域名。
+
+macOS 上仍需单独安装 FFmpeg（包含原生 `eac3` 编码器和试听所需 `libmp3lame`）：`brew install ffmpeg`。插件会检查 `/opt/homebrew/bin`、`/usr/local/bin`、`/opt/local/bin`、`/usr/bin` 与 `PATH`，因此不依赖从 Finder 启动时的精简 PATH。若缺少 FFmpeg/FFprobe，转换前会用所选界面语言给出安装提示。macOS 的添加音乐使用原生 `osascript` 多选面板，取消返回空选择；定位输出使用 `open -R`，默认播放器使用 `open`，原始 EC3 会先无重编码封装成临时 MKA。转换/试听子进程按进程组管理，取消任务或卸载插件时会终止 Python、FFmpeg 与编码器。其他操作系统会在任务创建时得到明确的“不支持当前平台”提示。
+
 ## 界面语言
 
 插件界面语言**默认按系统显示语言**决定，而不是强制跟随后续的 DSH 全局语言设置：
@@ -17,7 +31,7 @@
 ## 使用方法
 
 1. 添加输入有两种方式：
-   - 点击 **添加音乐文件**，在 Windows 文件选择器中一次多选一个或多个音乐文件。支持 FFmpeg 可解码的常见格式，如 MP3、FLAC、WAV、M4A、AAC、OGG、OPUS、WMA、APE、AIFF 等。
+   - 点击 **添加音乐文件**，在 Windows 或 macOS 原生文件选择器中一次多选一个或多个音乐文件。支持 FFmpeg 可解码的常见格式，如 MP3、FLAC、WAV、M4A、AAC、OGG、OPUS、WMA、APE、AIFF 等。
    - 点击旁边的 **选择文件夹**，在目录选择器中选一个文件夹。插件会递归扫描该文件夹及其所有子文件夹，自动把所有受支持的音频文件加入列表，按路径自然排序并跳过已在列表中的重复项。界面会提示新增数量与已在列表中的数量；空目录会明确提示没有找到支持的音频文件；若有子目录无法读取，会在状态提示中给出警告数量，避免把部分扫描误报为完整。符号链接目录会跳过以避免循环。扫描、文件选择和输出目录选择进行期间，转换按钮会锁定，避免只提交旧列表的一部分；单次任务的文件数量没有上限，请求体也不设 1 MB 之类的隐藏上限。
 2. **输出位置**留空即默认：每个输出保存到对应源文件所在目录。也可点 **选择文件夹** 或直接输入绝对路径，统一输出到自定义目录。
 3. **生成选项** 位于 **生成格式** 上方，列出并开放全部可安全调整的编码设置。每项都显示默认值、当前控件值和允许值或步进范围；初始为默认值，改动后标题右侧显示“已修改 N 项”并提供 **恢复默认值**。设置会锁定在转换期间，并随任务保存/恢复。全部选项如下：

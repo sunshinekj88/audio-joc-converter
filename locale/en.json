@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Audio JOC converter",
-    "description": "Convert stereo music files or whole folders into 5.1-channel E-AC-3 + Atmos-compatible JOC object audio. Parallel unlimited-size processing, full generation options, M4A/MKA/EC3 formats, preserved metadata, overwrite control, generated sizes and playback actions. The Chinese/English interface follows the system language with a saved manual override.",
+    "description": "Convert stereo music or whole folders into 5.1-channel E-AC-3 + Atmos-compatible JOC object audio on Windows x64 and macOS Apple Silicon/Intel. Automatically selects platform dependencies and prepares the macOS runtime; parallel unlimited-size processing, M4A/MKA/EC3, metadata, generation options, overwrite control, playback and a system-default Chinese/English interface.",
     "detail": "docs/DETAIL.en.md"
   }
 }

@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "音频 JOC 转换器",
-    "description": "把立体声音乐文件或整个文件夹转换为 5.1 声道 E-AC-3 + Atmos 兼容对象音频。支持无数量上限的并行转换、完整生成选项、M4A/MKA/EC3、标签与封面迁移、覆盖控制、生成大小与播放操作。中英文界面默认跟随系统语言，也可手动选择并保存。",
+    "description": "在 Windows x64 与 macOS Apple Silicon/Intel 上把立体声音乐或整个文件夹转换为 5.1 声道 E-AC-3 + Atmos 兼容对象音频。自动判断系统并准备 macOS 运行时；支持无数量上限并行转换、M4A/MKA/EC3、标签封面迁移、完整生成选项、覆盖控制、播放操作，以及默认跟随系统的中英文界面。",
     "detail": "docs/DETAIL.md"
   }
 }

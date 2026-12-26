@@ -5,11 +5,12 @@ import os from "node:os";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
+import { ensureMacRuntime, RuntimeUnavailableError } from "./runtime.js";
 
 const PLUGIN_DIR = path.dirname(fileURLToPath(import.meta.url));
-const ENCODER = path.join(PLUGIN_DIR, "bin", "dolby-atmos-encoder.exe");
 const BACKEND = path.join(PLUGIN_DIR, "backend", "convert.py");
 const PYDEPS = path.join(PLUGIN_DIR, "vendor", "pydeps");
+const WINDOWS_ENCODER = path.join(PLUGIN_DIR, "bin", "dolby-atmos-encoder.exe");
 const API_BASE = "/api/audio-joc";
 const MAX_CONCURRENT = Math.max(1, typeof os.availableParallelism === "function" ? os.availableParallelism() : (os.cpus()?.length || 1));
 const CORE_BITRATES = [640, 768, 896];
@@ -193,9 +194,13 @@ function sanitizeStem(input) {
 }
 
 export function createAudioJocService(ctx, config = {}) {
-  const ffmpeg = config.ffmpeg || "ffmpeg";
-  const ffprobe = config.ffprobe || "ffprobe";
-  const python = config.python || "python";
+  let ffmpeg = config.ffmpeg || "ffmpeg";
+  let ffprobe = config.ffprobe || "ffprobe";
+  let python = config.python || "python";
+  let encoder = config.encoder || WINDOWS_ENCODER;
+  let pyDeps = config.pydeps || PYDEPS;
+  let environment = null;
+  let environmentPromise = null;
   const jobs = new Map();
   let latestJob = null;
   let activeJob = null;
@@ -213,10 +218,124 @@ export function createAudioJocService(ctx, config = {}) {
     const old = process.env.PYTHONPATH ? path.delimiter + process.env.PYTHONPATH : "";
     return {
       ...process.env,
-      PYTHONPATH: PYDEPS + old,
+      PYTHONPATH: pyDeps + old,
       PYTHONUTF8: "1",
       PYTHONIOENCODING: "utf-8",
+      PYTHONDONTWRITEBYTECODE: "1",
     };
+  }
+
+  function runtimeApiError(error, language) {
+    const english = language === "en";
+    const detail = error instanceof Error ? error.message : String(error);
+    const code = error && error.code;
+    if (code === "RUNTIME_ARCH_UNSUPPORTED") {
+      return new ApiError(503,
+        `当前 macOS 架构不受支持：${process.arch}。仅支持 Apple Silicon（arm64）与 Intel（x64）。`,
+        `This macOS architecture is not supported: ${process.arch}. Apple Silicon (arm64) and Intel (x64) are supported.`);
+    }
+    if (code === "RUNTIME_NOT_PUBLISHED") {
+      return new ApiError(503,
+        `当前版本尚未发布适用于 macOS ${process.arch} 的运行依赖，请更新或重新安装插件。`,
+        `The runtime dependencies for macOS ${process.arch} have not been published for this version. Update or reinstall the plugin.`);
+    }
+    if (code === "RUNTIME_CHECKSUM_MISMATCH") {
+      return new ApiError(503,
+        "下载的 macOS 运行依赖未通过 SHA-256 完整性校验，已停止安装。请检查网络连接后重试。",
+        "The downloaded macOS runtime dependencies failed SHA-256 integrity verification and were not installed. Check the network connection and try again.");
+    }
+    if (code === "RUNTIME_ARCHIVE_INVALID") {
+      return new ApiError(503,
+        "macOS 运行时归档无效或不完整，无法安装。请重试或重新安装插件。",
+        "The macOS runtime archive is invalid or incomplete and could not be installed. Try again or reinstall the plugin.");
+    }
+    if (code === "RUNTIME_DOWNLOAD_FAILED") {
+      return new ApiError(503,
+        `无法自动下载 macOS 运行时依赖：${detail}。请检查网络连接后重试。`,
+        `Could not download the macOS runtime dependencies: ${detail}. Check the network connection and try again.`);
+    }
+    return new ApiError(503,
+      `无法准备 macOS 运行时依赖：${detail}`,
+      `Could not prepare the macOS runtime dependencies: ${detail}`);
+  }
+
+  async function findMacTool(name, configured) {
+    if (configured) return configured;
+    const dirs = [
+      "/opt/homebrew/bin", "/usr/local/bin", "/opt/local/bin", "/usr/bin",
+      ...String(process.env.PATH || "").split(path.delimiter).filter(Boolean),
+    ];
+    for (const dir of new Set(dirs)) {
+      const candidate = path.join(dir, name);
+      try {
+        await access(candidate, fsConstants.X_OK);
+        const info = await stat(candidate);
+        if (info.isFile()) return candidate;
+      } catch {}
+    }
+    return null;
+  }
+
+  async function resolveEnvironment(language = "zh") {
+    if (environment) return environment;
+    if (!environmentPromise) {
+      environmentPromise = (async () => {
+        let next;
+        if (process.platform === "win32") {
+          next = {
+            platform: "win32", arch: process.arch,
+            python: config.python || "python",
+            encoder: config.encoder || WINDOWS_ENCODER,
+            pydeps: config.pydeps || PYDEPS,
+            ffmpeg: config.ffmpeg || "ffmpeg",
+            ffprobe: config.ffprobe || "ffprobe",
+          };
+        } else if (process.platform === "darwin") {
+          let runtime;
+          try {
+            runtime = config.runtime || await ensureMacRuntime();
+          } catch (error) {
+            throw runtimeApiError(error, language);
+          }
+          const resolvedFfmpeg = await findMacTool("ffmpeg", config.ffmpeg);
+          const resolvedFfprobe = await findMacTool("ffprobe", config.ffprobe);
+          if (!resolvedFfmpeg || !resolvedFfprobe) {
+            const missing = [!resolvedFfmpeg ? "ffmpeg" : "", !resolvedFfprobe ? "ffprobe" : ""].filter(Boolean).join(" / ");
+            throw new ApiError(503,
+              `未找到 ${missing}。请先安装 FFmpeg（推荐在 macOS 终端运行：brew install ffmpeg），然后重试。`,
+              `${missing} was not found. Install FFmpeg first (on macOS: brew install ffmpeg), then try again.`);
+          }
+          next = {
+            platform: "darwin", arch: process.arch,
+            python: config.python || runtime.python,
+            encoder: config.encoder || runtime.encoder,
+            pydeps: config.pydeps || runtime.pydeps,
+            ffmpeg: resolvedFfmpeg,
+            ffprobe: resolvedFfprobe,
+            runtimeRoot: runtime.root,
+            downloaded: Boolean(runtime.downloaded),
+          };
+        } else {
+          throw new ApiError(503,
+            `当前系统不受支持：${process.platform}/${process.arch}。此插件支持 Windows 与 macOS（Apple Silicon / Intel）。`,
+            `This platform is not supported: ${process.platform}/${process.arch}. This plugin supports Windows and macOS (Apple Silicon / Intel).`);
+        }
+        python = next.python;
+        encoder = next.encoder;
+        pyDeps = next.pydeps;
+        ffmpeg = next.ffmpeg;
+        ffprobe = next.ffprobe;
+        environment = next;
+        return next;
+      })();
+    }
+    try {
+      return await environmentPromise;
+    } catch (error) {
+      environmentPromise = null;
+      if (error instanceof ApiError) throw error;
+      throw runtimeApiError(error, language);
+    }
   }
 
   async function planJobInner(body, language = "zh") {
@@ -292,9 +411,10 @@ export function createAudioJocService(ctx, config = {}) {
         startedAt: null, finishedAt: null,
       });
     }
+    const jobEnvironment = await resolveEnvironment(language);
     return {
       id: randomUUID(), status: "running", language: language === "en" ? "en" : "zh", outputFormat, overwrite, options, concurrency: Math.min(MAX_CONCURRENT, items.length),
-      outputDir, createdAt: Date.now(),
+      outputDir, createdAt: Date.now(), environment: jobEnvironment,
       startedAt: null, finishedAt: null, items, error: null,
     };
   }
@@ -325,16 +445,20 @@ export function createAudioJocService(ctx, config = {}) {
           .on("error", () => { try { child.kill(); } catch {} });
       } catch { try { child.kill(); } catch {} }
     } else {
-      try { child.kill("SIGTERM"); } catch {}
+      // POSIX children are launched as process-group leaders so cancelling
+      // also reaches FFmpeg/encoder grandchildren spawned by the Python host.
+      try { process.kill(-child.pid, "SIGTERM"); }
+      catch { try { child.kill("SIGTERM"); } catch {} }
     }
   }
 
   function runBackend(job, item, tempDir) {
     return new Promise((resolve) => {
       if (disposed) { resolve({ code: -1, error: job.language === "en" ? "Plugin is disabled" : "插件已停用" }); return; }
+      const env = job.environment || environment;
       const args = [
         "-u", BACKEND, "--input", item.input, "--output", item.output, "--format", job.outputFormat, "--temp-dir", tempDir,
-        "--ffmpeg", ffmpeg, "--ffprobe", ffprobe, "--encoder", ENCODER,
+        "--ffmpeg", env.ffmpeg, "--ffprobe", env.ffprobe, "--encoder", env.encoder,
       ];
       if (job.overwrite) args.push("--overwrite");
       const options = job.options || GENERATION_DEFAULTS;
@@ -347,7 +471,9 @@ export function createAudioJocService(ctx, config = {}) {
         "--emdf-budget", String(options.emdfBudget),
       );
       if (options.surroundPhaseShift) args.push("--surround-phase-shift");
-      const child = spawn(python, args, { windowsHide: true, stdio: ["ignore", "pipe", "pipe"], env: pythonEnv() });
+      const spawnOptions = { windowsHide: true, stdio: ["ignore", "pipe", "pipe"], env: pythonEnv() };
+      if (process.platform !== "win32") spawnOptions.detached = true;
+      const child = spawn(env.python, args, spawnOptions);
       activeChildren.add(child);
       let stdoutBuf = "";
       let stderrBuf = "";
@@ -437,7 +563,9 @@ export function createAudioJocService(ctx, config = {}) {
     return new Promise((resolve, reject) => {
       let stderr = "";
       let settled = false;
-      const child = spawn(argv[0], argv.slice(1), { windowsHide: true, stdio: ["ignore", "ignore", "pipe"], env });
+      const spawnOptions = { windowsHide: true, stdio: ["ignore", "ignore", "pipe"], env };
+      if (process.platform !== "win32") spawnOptions.detached = true;
+      const child = spawn(argv[0], argv.slice(1), spawnOptions);
       auxiliaryChildren.add(child);
       const timer = setTimeout(() => { try { killTree(child); } catch {} }, timeoutMs);
       const finish = (error) => {
@@ -540,6 +668,14 @@ export function createAudioJocService(ctx, config = {}) {
     return new Response(data.subarray(start, end + 1), { status, headers });
   }
 
+  function launchDetached(command, args, extra = {}) {
+    return new Promise((resolve, reject) => {
+      const child = spawn(command, args, { detached: true, stdio: "ignore", windowsHide: false, ...extra });
+      child.once("error", reject);
+      child.once("spawn", () => { child.unref(); resolve(); });
+    });
+  }
+
   async function revealOutput(body) {
     const item = resolveResultItem(body);
     await outputInfo(item);
@@ -548,30 +684,24 @@ export function createAudioJocService(ctx, config = {}) {
     if (process.platform === "win32") { command = "explorer.exe"; args = [`/select,"${item.output}"`]; }
     else if (process.platform === "darwin") { command = "open"; args = ["-R", item.output]; }
     else { command = "xdg-open"; args = [path.dirname(item.output)]; }
-    await new Promise((resolve, reject) => {
-      // Explorer parses its raw command line rather than argv: keep /select,"<path>"
-      // as one verbatim token so spaces and commas select the file instead of Documents.
-      const options = { detached: true, stdio: "ignore", windowsHide: false };
-      if (process.platform === "win32") options.windowsVerbatimArguments = true;
-      const child = spawn(command, args, options);
-      child.once("error", reject);
-      child.once("spawn", () => { child.unref(); resolve(); });
-    });
+    // Explorer parses its raw command line rather than argv: keep /select,"<path>"
+    // as one verbatim token so spaces and commas select the file instead of Documents.
+    await launchDetached(command, args, process.platform === "win32" ? { windowsVerbatimArguments: true } : {});
   }
 
   async function playWithSystemPlayer(body) {
     const item = resolveResultItem(body);
     await outputInfo(item);
-    if (process.platform === "win32") {
+    if (process.platform === "win32" || process.platform === "darwin") {
       let playbackTarget = item.output;
       if (path.extname(item.output).toLowerCase() === ".ec3") {
-        // Windows often has no handler for the raw .ec3 extension. Wrap the
+        // Windows and macOS often have no handler for the raw .ec3 extension. Wrap the
         // already-encoded packets in a temporary MKA so the system's default
         // Matroska/audio player can play the actual output without re-encoding.
         await releaseSystemPlaybackDirs();
         const dir = await mkdtemp(path.join(os.tmpdir(), "dsh-audio-joc-system-"));
         systemPlaybackDirs.add(dir);
-        const wrapped = path.join(dir, "JOC 默认播放器播放.mka");
+        const wrapped = path.join(dir, "JOC-system-playback.mka");
         try {
           await runAuxiliary([
             ffmpeg, "-v", "error", "-y", "-i", item.output, "-map", "0:a:0", "-c:a", "copy",
@@ -583,21 +713,20 @@ export function createAudioJocService(ctx, config = {}) {
           throw error;
         }
       }
-      const script = "$ErrorActionPreference='Stop'; Start-Process -FilePath $env:AJC_AUDIO_JOC_OUTPUT";
-      const encoded = Buffer.from(script, "utf16le").toString("base64");
-      await runAuxiliary(
-        ["powershell.exe", "-NoLogo", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-EncodedCommand", encoded],
-        30000,
-        { ...process.env, AJC_AUDIO_JOC_OUTPUT: playbackTarget },
-      );
+      if (process.platform === "win32") {
+        const script = "$ErrorActionPreference='Stop'; Start-Process -FilePath $env:AJC_AUDIO_JOC_OUTPUT";
+        const encoded = Buffer.from(script, "utf16le").toString("base64");
+        await runAuxiliary(
+          ["powershell.exe", "-NoLogo", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-EncodedCommand", encoded],
+          30000,
+          { ...process.env, AJC_AUDIO_JOC_OUTPUT: playbackTarget },
+        );
+      } else {
+        await launchDetached("open", [playbackTarget]);
+      }
       return;
     }
-    const command = process.platform === "darwin" ? "open" : "xdg-open";
-    await new Promise((resolve, reject) => {
-      const child = spawn(command, [item.output], { detached: true, stdio: "ignore" });
-      child.once("error", reject);
-      child.once("spawn", () => { child.unref(); resolve(); });
-    });
+    await launchDetached("xdg-open", [item.output]);
   }
 
   async function releaseSystemPlaybackDirs() {
@@ -717,7 +846,54 @@ export function createAudioJocService(ctx, config = {}) {
     return { folder: root, recursive: true, paths, total: paths.length, skippedDirectories };
   }
 
-  function pickFiles(locale = "zh") {
+  function pickFilesMac(locale = "zh") {
+    return new Promise((resolve, reject) => {
+      if (dialogOpen) { resolve({ paths: [], busy: true }); return; }
+      dialogOpen = true;
+      const english = String(locale).toLowerCase().startsWith("en");
+      const prompt = english ? "Choose music files (multiple)" : "选择音乐文件（可多选）";
+      // osascript is part of macOS. The prompt is passed as a separate argument
+      // so file names and both UI languages never become AppleScript source.
+      const script = [
+        "on run argv",
+        "  set promptText to item 1 of argv",
+        "  try",
+        "    set pickedFiles to choose file with prompt promptText with multiple selections allowed",
+        "  on error number -128",
+        '    return ""',
+        "  end try",
+        "  set outputLines to {}",
+        "  repeat with pickedFile in pickedFiles",
+        "    set end of outputLines to POSIX path of pickedFile",
+        "  end repeat",
+        '  set AppleScript\'s text item delimiters to linefeed',
+        "  return outputLines as text",
+        "end run",
+      ].join("\n");
+      const child = spawn("/usr/bin/osascript", ["-l", "AppleScript", "-e", script, prompt], { stdio: ["ignore", "pipe", "pipe"] });
+      dialogChild = child;
+      let out = "";
+      let err = "";
+      child.stdout.setEncoding("utf8");
+      child.stderr.setEncoding("utf8");
+      child.stdout.on("data", (chunk) => { out += chunk; });
+      child.stderr.on("data", (chunk) => { err = (err + chunk).slice(-4000); });
+      child.once("error", (error) => { dialogOpen = false; dialogChild = null; reject(error); });
+      child.once("close", (code) => {
+        dialogOpen = false;
+        dialogChild = null;
+        if (code !== 0) {
+          if (/\(-128\)|User canceled|用户取消/i.test(err)) { resolve({ enabled: true, paths: [] }); return; }
+          reject(new Error(err.trim() || (english ? `macOS file picker exited with code ${code}` : `macOS 文件选择器退出码 ${code}`)));
+          return;
+        }
+        const text = out.replace(/\r?\n$/, "");
+        resolve({ enabled: true, paths: text ? text.split(/\r?\n/).filter(Boolean) : [] });
+      });
+    });
+  }
+
+  function pickFilesWindows(locale = "zh") {
     return new Promise((resolve, reject) => {
       if (dialogOpen) { resolve({ paths: [], busy: true }); return; }
       dialogOpen = true;
@@ -769,6 +945,12 @@ export function createAudioJocService(ctx, config = {}) {
     });
   }
 
+  function pickFiles(locale = "zh") {
+    if (process.platform === "darwin") return pickFilesMac(locale);
+    if (process.platform === "win32") return pickFilesWindows(locale);
+    return Promise.reject(new Error("Unsupported platform for native file picker"));
+  }
+
   async function handle(request) {
     const url = new URL(request.url);
     const route = url.pathname;
@@ -778,7 +960,7 @@ export function createAudioJocService(ctx, config = {}) {
       if (route === `${API_BASE}/health`) {
         if (request.method !== "GET") return json({ error: "Method not allowed" }, 405);
         return json({
-          ok: true, version: "1.7.3", api: API_BASE, maxConcurrent: MAX_CONCURRENT, overwriteDefault: true, folderScan: true,
+          ok: true, version: "1.8.0", api: API_BASE, maxConcurrent: MAX_CONCURRENT, overwriteDefault: true, folderScan: true,
           coreBitrateOptions: CORE_BITRATES, generationDefaults: GENERATION_DEFAULTS, maxDurationSeconds: 600,
         });
       }
@@ -891,7 +1073,10 @@ export function createAudioJocService(ctx, config = {}) {
     dialogChild = null;
   }
 
-  return { routes, handle, planJob, startJob, cancelActive, pickFiles, scanAudioFolder, dispose, _debug: { PYDEPS, ENCODER, BACKEND } };
+  return {
+    routes, handle, planJob, startJob, cancelActive, pickFiles, scanAudioFolder, dispose,
+    _debug: { PYDEPS, WINDOWS_ENCODER, BACKEND, resolveEnvironment, getEnvironment: () => environment },
+  };
 }
 
 export const inject = ["webServer"];

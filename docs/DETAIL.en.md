@@ -4,6 +4,20 @@
 
 Click **JOC** at the bottom of the DSH sidebar to open the batch conversion panel. This plugin **converts stereo (2-channel) music into 5.1-channel E‑AC‑3 + Atmos-compatible object audio**: the result is a 48 kHz, six-channel E‑AC‑3 core with Atmos-compatible JOC dynamic-object metadata.
 
+## Cross-platform runtimes and dependency selection
+
+In v1.8.0 the Host checks `process.platform` and `process.arch` when creating a conversion job and selects the current system's dependencies automatically. No user configuration is required:
+
+| OS / architecture | JOC encoder | Python, NumPy and SciPy | FFmpeg / FFprobe |
+| --- | --- | --- | --- |
+| Windows x64 | bundled `bin/dolby-atmos-encoder.exe` | system `python` with bundled `vendor/pydeps` | `ffmpeg` / `ffprobe` from PATH |
+| macOS Apple Silicon arm64 | matching native Mach-O downloaded to the user cache | CPython 3.12.16 + NumPy 2.5.5 + SciPy 1.18.1 in the runtime archive | installed Homebrew/MacPorts/system binaries discovered automatically |
+| macOS Intel x64 | matching native Mach-O downloaded to the user cache | the same components from the x86_64 archive | same as above |
+
+The first macOS conversion downloads `audio-joc-darwin-arm64-v1.8.0.tar.gz` or `audio-joc-darwin-x64-v1.8.0.tar.gz` from this repository's GitHub Releases tag `runtime-v1.8.0`. It is installed under `~/Library/Caches/audio-joc-converter/runtimes/v1.8.0/darwin-<arch>/`. The download must match both the SHA-256 digest and byte count pinned in `runtime.js`; only then is the archive extracted with the system `/usr/bin/tar`. The installation checks for the Python interpreter, encoder, and NumPy/SciPy files before atomically moving it into the cache with a version marker. A download that fails verification is not installed or executed. Failed downloads can be retried on the next conversion; a verified cache works offline. The first download needs access to `github.com` and GitHub's release asset hosts.
+
+FFmpeg remains a separately installed prerequisite on macOS (with the native `eac3` encoder and `libmp3lame` for preview): `brew install ffmpeg`. The plugin checks `/opt/homebrew/bin`, `/usr/local/bin`, `/opt/local/bin`, `/usr/bin`, and `PATH`, so it does not depend on the minimal PATH provided when an app starts from Finder. Missing FFmpeg/FFprobe is reported before conversion in the selected interface language. On macOS, adding music opens the native multi-select `osascript` panel; cancelling returns an empty selection. Reveal uses `open -R`, the default player uses `open`, and raw EC3 is first losslessly wrapped as a temporary MKA. Conversion/preview subprocesses are managed in process groups, so cancelling terminates Python, FFmpeg, and the encoder. Other operating systems receive an explicit unsupported-platform message when planning a job.
+
 ## Interface language
 
 The plugin interface language **defaults from the system display language**, rather than blindly following a later DSH-wide language preference:
@@ -17,7 +31,7 @@ The **Interface language** selector at the top right offers **System default**, 
 ## How to use
 
 1. Add input in either of two ways:
-   - Click **Add music files** to select one or more files in the Windows picker. Common FFmpeg-decodable formats are supported, including MP3, FLAC, WAV, M4A, AAC, OGG, OPUS, WMA, APE and AIFF.
+   - Click **Add music files** to select files in the native Windows or macOS picker. Common FFmpeg-decodable formats are supported, including MP3, FLAC, WAV, M4A, AAC, OGG, OPUS, WMA, APE and AIFF.
    - Click **Choose folder** beside it and choose a folder. The plugin recursively scans that folder and every subfolder, adds all supported audio files, sorts them naturally by path and skips paths already in the list. Supported extensions are matched case-insensitively. Unsupported text/image files are ignored and symbolic-link folders are skipped to avoid cycles. The status line reports how many files were added and how many were already listed. An empty folder reports that no supported audio was found without clearing the existing list. If a subfolder cannot be read, the status includes a warning with the unreadable count instead of claiming a complete scan. File picker, folder scan and output-folder picker lock the Convert action so a job cannot start from a stale list. There is no file-count limit and no hidden 1 MB request-body cap.
 2. **Output location:** leave empty to save each output beside its source. You can also click **Choose folder** or enter an absolute path to send all outputs to one directory.
 3. **Generation options** sits above **Output format**. It exposes every safely adjustable encoder setting. Each control shows its current value, the original default and the allowed choices, range and step. The header reads **Defaults in use** initially; after changes it shows **N changed** and offers **Restore defaults**. Options lock during a job, are saved with the job and are restored with it. Complete list:

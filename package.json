@@ -1,10 +1,10 @@
 {
   "name": "@local/audio-joc-converter",
-  "version": "1.7.3",
+  "version": "1.8.0",
   "private": true,
   "license": "MIT",
   "type": "module",
-  "description": "Convert stereo music files or whole folders into 5.1-channel E-AC-3 + Atmos-compatible JOC object audio: parallel unlimited-size processing, M4A/MKA/EC3 outputs, preserved tags and cover art, tunable generation options, overwrite control, playback actions and a system-default Chinese/English interface.",
+  "description": "Convert stereo music files or whole folders into 5.1-channel E-AC-3 + Atmos-compatible JOC object audio on Windows x64 and macOS arm64/x64. Automatically selects platform dependencies; parallel unlimited-size processing, M4A/MKA/EC3, preserved metadata, generation options, overwrite control, playback and a system-default Chinese/English interface.",
   "exports": {
     ".": "./index.js",
     "./client": "./client.js",
@@ -13,6 +13,7 @@
   },
   "files": [
     "index.js",
+    "runtime.js",
     "client.js",
     "backend/convert.py",
     "bin/dolby-atmos-encoder.exe",
