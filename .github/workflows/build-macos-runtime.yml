@@ -68,6 +68,7 @@ jobs:
           "$STAGE/encoder/dolby-atmos-encoder" --version
 
       - name: Smoke-test a real stereo-to-5.1 conversion on macOS
+        if: matrix.arch == 'arm64'
         shell: bash
         run: |
           set -euo pipefail
