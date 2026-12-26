@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Audio JOC converter",
-    "description": "Parallel conversion of music files or folders into E-AC-3 JOC audio. Plugin interface follows the system language (Chinese or English; other languages use English) with a saved manual override. Includes full generation options, M4A/MKA/EC3 formats, overwrite control, generated sizes and playback actions.",
+    "description": "Convert stereo music files or whole folders into 5.1-channel E-AC-3 + Atmos-compatible JOC object audio. Parallel unlimited-size processing, full generation options, M4A/MKA/EC3 formats, preserved metadata, overwrite control, generated sizes and playback actions. The Chinese/English interface follows the system language with a saved manual override.",
     "detail": "docs/DETAIL.en.md"
   }
 }

@@ -71,7 +71,7 @@ window.__ModuleLoader__.load({
 
     const EN = {
       "title": "Audio JOC converter",
-      "subtitle": "Batch-convert your music into object-coded E-AC-3 JOC streams, with each output file kept alongside its source by default.",
+      "subtitle": "Convert stereo music into 5.1-channel E‑AC‑3 + Atmos-compatible object audio, with each output kept alongside its source by default.",
       "open": "Open Audio JOC converter",
       "language.label": "Interface language",
       "language.hint": "Defaults to the system display language. Non-Chinese, non-English systems use English. A manual choice is saved on this device.",
@@ -206,7 +206,7 @@ window.__ModuleLoader__.load({
     };
     const ZH = {
       "title": "音频 JOC 转换器",
-      "subtitle": "把音乐批量转换成对象化的 E‑AC‑3 JOC 码流；默认输出到每个源文件所在目录。",
+      "subtitle": "把立体声音乐转换为 5.1 声道 E‑AC‑3 + Atmos 兼容对象音频；每个输出默认保存在对应源文件旁。",
       "open": "打开音频 JOC 转换器",
       "language.label": "界面语言",
       "language.hint": "默认跟随系统显示语言；非中文或英文系统使用英文。手动选择会保存在本机。",

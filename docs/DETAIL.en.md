@@ -2,7 +2,7 @@
 
 **Documentation language:** [简体中文](DETAIL.md) · English · [README](../README.md#english-readme)
 
-Click **JOC** at the bottom of the DSH sidebar to open the batch conversion panel.
+Click **JOC** at the bottom of the DSH sidebar to open the batch conversion panel. This plugin **converts stereo (2-channel) music into 5.1-channel E‑AC‑3 + Atmos-compatible object audio**: the result is a 48 kHz, six-channel E‑AC‑3 core with Atmos-compatible JOC dynamic-object metadata.
 
 ## Interface language
 
@@ -45,7 +45,7 @@ The **Interface language** selector at the top right offers **System default**, 
 
 ## What each output contains
 
-- Audio stream: all three formats carry the same 48 kHz E‑AC‑3 JOC, default core bitrate 768 kbps (selectable 640/768/896), with 12 dynamic audio objects plus one LFE bed.
+- Stereo to 5.1-channel E‑AC‑3 + Atmos: stereo input is spatially decomposed into front centre, left/right main stage, surround, upper sides and overhead height layers, encoded as a **48 kHz, six-channel (5.1) E‑AC‑3 core**, then given Atmos-compatible **E‑AC‑3 JOC dynamic-object metadata** (12 dynamic audio objects plus one LFE bed). All three containers carry the same stream; default core bitrate is 768 kbps, selectable as 640/768/896 kbps in Generation options.
 - Containers: M4A is an audio-branded MP4 with standard tags, embedded cover and a default audio track. MKA is Matroska with embedded tags, cover and a default audio track (but Windows' built-in Explorer exposes only a subset of fields). EC3 is the raw elementary stream with no container, tags or cover.
 - Spatial layout: lead melody/vocal anchored to front centre; left/right front main stage; rear ambience; upper sides; top-front left/right; top-rear left/right; a high-harmonic halo above centre.
 - Source files are never modified. Individual tracks over 10 minutes are not accepted. A single job may contain any number of files. The active concurrency limit is the machine's available logical processor count; extra files wait in the queue. Concurrency increases CPU and memory use; real speed depends on cores, RAM and disk.

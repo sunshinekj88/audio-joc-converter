@@ -6,9 +6,10 @@
 
 ## 简体中文说明
 
-用于 DeepSeek Harness（DSH）的音频插件：把音乐文件或整个音乐文件夹批量转换为 **E‑AC‑3 JOC 对象音频**，支持并发处理、原曲标签迁移、生成选项调节、覆盖控制和多种播放方式。
+用于 DeepSeek Harness（DSH）的音频插件：**把立体声音乐源转换为 5.1 声道 E‑AC‑3 + Atmos 兼容对象音频**，支持文件或整个文件夹批量处理、并发转换、原曲标签迁移、生成选项调节、覆盖控制和多种播放方式。
 
 - 点击 DSH 侧栏底部的 **JOC** 打开插件。
+- **立体声 → 5.1 声道 E‑AC‑3 + Atmos**：输入的立体声（2 声道）音乐先进行空间分解，再生成 48 kHz、6 声道的 5.1 E‑AC‑3 核心，并写入 Atmos 兼容的 Dolby Digital Plus JOC 动态对象元数据（12 个动态音频对象＋1 个 LFE 底床）。最终封装为便于 Windows 资源管理器显示标签的 M4A（推荐）、MKA 或原始 EC3。
 - **界面语言**默认跟随系统显示语言：中文系统显示简体中文，英文系统显示英文，其他系统语言（如日语、法语、德语等）回退为英文。插件右上角的「界面语言」可由用户手动改为 **简体中文** 或 **English**，也可选回「跟随系统」；手动选择只影响本插件，并保存在本机，重新加载或重新打开后仍然生效。界面文案、输入校验提示和转换错误反馈都会使用所选语言，插件区域同时设置对应的 `lang` 标记供读屏正确发音。
 - **添加音乐文件**：在 Windows 文件选择器中多选音乐。也可点击旁边的 **选择文件夹**，递归扫描所选目录及全部子目录，自动加入所有支持的音频（扩展名不区分大小写），去重并按自然顺序排列；文本、图片和不支持的文件会忽略。没有单次文件数上限。
 - **输出位置**：留空时每个输出保存到对应源文件旁，也可选择统一输出文件夹。
@@ -45,9 +46,10 @@ MIT 许可允许使用、复制、修改、合并、发布、分发、再许可�
 
 ## English README
 
-A DeepSeek Harness (DSH) plugin for batch-converting music files or entire music folders into **E‑AC‑3 JOC object audio**, with concurrent processing, source metadata transfer, adjustable generation options, overwrite control and multiple playback actions.
+A DeepSeek Harness (DSH) plugin that **converts stereo music sources into 5.1-channel E‑AC‑3 + Atmos-compatible object audio**, with batch processing for files or entire folders, concurrent conversion, source metadata transfer, adjustable generation options, overwrite control and multiple playback actions.
 
 - Open it from the **JOC** action at the foot of the DSH sidebar.
+- **Stereo → 5.1-channel E‑AC‑3 + Atmos**: stereo (2-channel) music is spatially decomposed into a 48 kHz, six-channel 5.1 E‑AC‑3 core with Atmos-compatible Dolby Digital Plus JOC object metadata (12 dynamic audio objects plus one LFE bed). Results are wrapped as metadata-rich M4A for Windows Explorer (recommended), MKA, or raw EC3.
 - **Interface language** follows the system display language by default: Chinese systems show Simplified Chinese, English systems show English, and other system languages (for example Japanese, French or German) fall back to English. The **Interface language** selector at the top right lets you manually choose **简体中文** or **English**, or return to **System default**. A manual choice affects only this plugin, is saved on this device, and survives reloading or reopening. Interface copy, input-validation feedback and conversion errors all use the selected language, and the plugin regions carry the matching `lang` attribute for assistive pronunciation.
 - **Add music files**: multi-select music in the Windows file picker. Or click **Choose folder** beside it to recursively scan the selected folder and all subfolders, automatically add every supported audio file (case-insensitive extensions), remove duplicates and sort naturally. Text, images and unsupported files are ignored. There is no batch file-count limit.
 - **Output location**: leave empty to save each result beside its source, or choose a shared output folder.

@@ -1,10 +1,10 @@
 {
   "name": "@local/audio-joc-converter",
-  "version": "1.7.1",
+  "version": "1.7.2",
   "private": true,
   "license": "MIT",
   "type": "module",
-  "description": "Parallel unlimited-size batch-convert music from files or folders into E-AC-3 JOC audio, with plugin interface language following the system (Chinese/English; other languages fall back to English), a manual saved language override, a complete Generation options panel, M4A/MKA/EC3 formats, overwrite control and generated-size reporting.",
+  "description": "Convert stereo music files or whole folders into 5.1-channel E-AC-3 + Atmos-compatible JOC object audio: parallel unlimited-size processing, M4A/MKA/EC3 outputs, preserved tags and cover art, tunable generation options, overwrite control, playback actions and a system-default Chinese/English interface.",
   "exports": {
     ".": "./index.js",
     "./client": "./client.js",
