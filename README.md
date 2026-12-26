@@ -30,6 +30,12 @@
 - 最终音频采样率固定为 48 kHz；输出为有损 E‑AC‑3 JOC，不提供 16/24/32-bit 之类的 PCM 采样位数（位深）选项。内部 24-bit 对象母版只是临时中间文件。
 - 这是**研究级的对象化 Atmos 兼容码流，不是 Dolby 官方认证成品**。支持 E‑AC‑3 JOC 对象还原的播放器或工具才能还原高度与对象层，普通播放器通常只解码 5.1 核心。
 
+### macOS 安装说明与已知限制
+
+**当前 v1.7.3 的转换运行时仅支持 Windows**：内置 JOC 编码器是 `dolby-atmos-encoder.exe`，SciPy 运行文件是 Windows 的 `.pyd`，Host 还使用 PowerShell 文件选择器和 Windows 进程/资源管理器操作。macOS 上即使 DSH 界面安装成功，也不能完成转换；macOS 运行时支持需要另行提供对应平台的编码器、Python 依赖和 Host 实现。
+
+如果在 macOS 安装时遇到 `ERR_PNPM_MINIMUM_RELEASE_AGE_VIOLATION`，且被列为 `dsh-better-sidebar`、`dsh-neartoken`、`dsh-rewind-plugin`、`ws`、`yaml` 等名称：这些不是本仓库的依赖或锁文件条目。本仓库没有 `pnpm-lock.yaml`、没有 npm 依赖，包名是 `@local/audio-joc-converter`。该检查针对的是 **DSH profile 已有的锁文件**，在新增 Git 插件触发 pnpm 的供应链复查时出现。请先退出 DSH，备份 profile 的 `package.json`、`pnpm-workspace.yaml` 与 `pnpm-lock.yaml`（macOS 默认通常在 `~/.dsh/profiles/desktop`），然后在该 profile 目录运行错误提示建议的 `pnpm clean --lockfile` 和 `pnpm install`，用当前策略重新解析依赖；不要直接关闭 `minimumReleaseAge` 或设置 `trustLockfile: true` 绕过检查。若重建后仍失败，请保留锁文件备份和完整日志进一步排查，不要绕过供应链策略。
+
 ### 开源许可（MIT）
 
 本项目原创的插件源代码、界面与文档使用 **MIT License** 开源，版权声明为 `Copyright (c) 2026 sunshinekj88`。完整许可文本见 [LICENSE](LICENSE)。
@@ -69,6 +75,12 @@ A DeepSeek Harness (DSH) plugin that **converts stereo music sources into 5.1-ch
   - **Open folder**: reveals and selects the generated file in the system file manager.
 - The final sample rate is fixed at 48 kHz. Output is lossy E‑AC‑3 JOC, so there is no selectable 16/24/32-bit PCM sample bit depth; the internal 24-bit object master is only a temporary intermediate.
 - This is a **research-grade object-coded Atmos-compatible bitstream, not a Dolby-certified product**. Reproduction of heights and objects requires a player or tool that understands E‑AC‑3 JOC; ordinary players usually decode only the 5.1 core.
+
+### macOS installation notes and known limitation
+
+**The conversion runtime in v1.7.3 is Windows-only.** The bundled JOC encoder is `dolby-atmos-encoder.exe`, the vendored SciPy runtime uses Windows `.pyd` modules, and the Host uses PowerShell dialogs plus Windows process and Explorer operations. Even if the DSH UI bundle installs on macOS, conversion cannot run there; macOS support requires separate native builds of the encoder and Python dependencies plus a macOS Host implementation.
+
+If installing on macOS reports `ERR_PNPM_MINIMUM_RELEASE_AGE_VIOLATION` for `dsh-better-sidebar`, `dsh-neartoken`, `dsh-rewind-plugin`, `ws`, or `yaml`, those are not dependencies or lockfile entries from this repository. This repository has no `pnpm-lock.yaml`, declares no npm dependencies, and its package name is `@local/audio-joc-converter`. The check is against an **existing DSH profile lockfile** when adding a Git plugin triggers pnpm's supply-chain revalidation. Quit DSH, back up the profile's `package.json`, `pnpm-workspace.yaml`, and `pnpm-lock.yaml` (on macOS normally under `~/.dsh/profiles/desktop`), then in that profile directory run `pnpm clean --lockfile` followed by `pnpm install` as the error recommends, so dependencies are resolved afresh under the active policies. Do not simply disable `minimumReleaseAge` or set `trustLockfile: true` to bypass verification. If rebuilding still fails, preserve the lockfile backup and full log for further diagnosis rather than bypassing the policy.
 
 ### License (MIT)
 
