@@ -29,6 +29,14 @@
 - 最终音频采样率固定为 48 kHz；输出为有损 E‑AC‑3 JOC，不提供 16/24/32-bit 之类的 PCM 采样位数（位深）选项。内部 24-bit 对象母版只是临时中间文件。
 - 这是**研究级的对象化 Atmos 兼容码流，不是 Dolby 官方认证成品**。支持 E‑AC‑3 JOC 对象还原的播放器或工具才能还原高度与对象层，普通播放器通常只解码 5.1 核心。
 
+### 开源许可（MIT）
+
+本项目原创的插件源代码、界面与文档使用 **MIT License** 开源，版权声明为 `Copyright (c) 2026 sunshinekj88`。完整许可文本见 [LICENSE](LICENSE)。
+
+MIT 许可允许使用、复制、修改、合并、发布、分发、再许可和销售本项目原创代码，但须保留版权声明与许可声明；软件按“现状”提供，不附带明示或暗示的担保。
+
+**第三方组件不在 MIT 授权范围内**：随包附带的 `dolby-atmos-encoder.exe` 仍受其上游非商业、相同方式共享等条款约束，SciPy 仍遵循 BSD‑3‑Clause，外部 FFmpeg/Python/NumPy 遵循各自许可证。因此再分发整个插件包时还须同时遵守第三方条款，尤其不得将内置研究编码器视为 MIT 组件或直接用于商业再分发。详见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) 与 `vendor/licenses/`。
+
 **详细中文说明：** [docs/DETAIL.md](docs/DETAIL.md)
 
 **English documentation:** [README English](#english-readme) · [Detailed English guide](docs/DETAIL.en.md)
@@ -59,6 +67,14 @@ A DeepSeek Harness (DSH) plugin for batch-converting music files or entire music
   - **Open folder**: reveals and selects the generated file in the system file manager.
 - The final sample rate is fixed at 48 kHz. Output is lossy E‑AC‑3 JOC, so there is no selectable 16/24/32-bit PCM sample bit depth; the internal 24-bit object master is only a temporary intermediate.
 - This is a **research-grade object-coded Atmos-compatible bitstream, not a Dolby-certified product**. Reproduction of heights and objects requires a player or tool that understands E‑AC‑3 JOC; ordinary players usually decode only the 5.1 core.
+
+### License (MIT)
+
+The plugin source code, interface and documentation originally authored for this project are released under the **MIT License**, with the copyright notice `Copyright (c) 2026 sunshinekj88`. The complete license text is in [LICENSE](LICENSE).
+
+The MIT License permits use, copying, modification, merger, publication, distribution, sublicensing and sale of this project's original code, provided the copyright and permission notices are retained. The software is provided “as is”, without express or implied warranty.
+
+**Third-party components are not relicensed under MIT.** The bundled `dolby-atmos-encoder.exe` remains subject to its upstream non-commercial, share-alike and other terms; SciPy remains BSD‑3‑Clause; external FFmpeg, Python and NumPy follow their own licenses. Redistributing the complete bundle therefore requires compliance with those third-party terms as well. In particular, do not treat the bundled research encoder as an MIT component or use that component for commercial redistribution. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) and `vendor/licenses/`.
 
 **Detailed English guide:** [docs/DETAIL.en.md](docs/DETAIL.en.md)
 

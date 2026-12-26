@@ -1,6 +1,12 @@
 # Third-party components
 
-This local, non-commercial plugin bundles the following components.
+## Project licence and third-party scope
+
+The original plugin source code, interface and documentation authored for this project are released under the MIT License; see `LICENSE`. Copyright (c) 2026 sunshinekj88.
+
+The MIT License does **not** replace, override or relicense the third-party components listed below. Each bundled or external component remains under its own upstream licence. In particular, the bundled research encoder is non-commercial and share-alike, so redistribution of the complete bundle must also comply with that component's terms. Do not describe the bundled encoder as MIT-licensed or use the complete bundle commercially without first reviewing the applicable third-party terms.
+
+This plugin bundles the following third-party components.
 
 ## dolby-atmos-encoder (research implementation)
 

@@ -72,3 +72,7 @@
 Host 半在 `index.js`：注册需要认证的同源 HTTP 路由、驱动 Windows 原生多选对话框、递归扫描所选源文件夹并按扩展名过滤支持的音频、按可用逻辑处理器数管理并发转换工作池、进度、多子进程取消、原子覆盖或自动编号落盘；同时按需生成带 HTTP Range 支持的 MP3 试听预览、调用系统默认播放器并用系统文件管理器定位输出文件。
 Client 半在 `client.js`：注册 `main` 页面（key: `audio-joc`）与侧栏动作，使用 DSH 主题变量和本地化服务；无外部 CDN 或前端构建步骤。
 `backend/convert.py` 执行实际空间分解与编码；选择 M4A 时把原曲标准标签和封面封装进带 M4A 品牌的 MP4，选择 MKA 时封装进 Matroska；`bin/dolby-atmos-encoder.exe` 为内置开源研究编码器。详见 `THIRD_PARTY_NOTICES.md`。
+
+## 开源许可
+
+本项目原创的插件源代码、界面和文档采用 **MIT License**，版权声明为 `Copyright (c) 2026 sunshinekj88`，完整条文见 [LICENSE](../LICENSE)。第三方组件不适用 MIT，仍分别遵循上游许可证；尤其是随包附带的研究编码器带有非商业与相同方式共享条款，再分发完整插件包时须同时遵守，详见 [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md)。
