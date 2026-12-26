@@ -1,0 +1,115 @@
+name: Build macOS runtime
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - ".github/workflows/build-macos-runtime.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: macOS ${{ matrix.arch }} runtime
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            arch: arm64
+            python_arch: aarch64
+          - runner: macos-15-intel
+            arch: x64
+            python_arch: x86_64
+    env:
+      RUNTIME_VERSION: "1.8.0"
+      ENCODER_COMMIT: "5ba4f291b775179e169d929c48aafa05071db774"
+      PYTHON_BUILD_TAG: "20261215"
+      PYTHON_VERSION: "3.12.16"
+
+    steps:
+      - name: Check out the plugin
+        uses: actions/checkout@v4
+
+      - name: Build the JOC encoder from the pinned upstream source
+        shell: bash
+        run: |
+          set -euo pipefail
+          SRC="$RUNNER_TEMP/encoder-src"
+          git init "$SRC"
+          git -C "$SRC" remote add origin https://github.com/yuygfgg/dolby-atmos-encoder.git
+          git -C "$SRC" fetch --depth 1 origin "$ENCODER_COMMIT"
+          git -C "$SRC" checkout --detach FETCH_HEAD
+          test "$(git -C "$SRC" rev-parse HEAD)" = "$ENCODER_COMMIT"
+          rustc --version
+          cargo --version
+          cargo build --release --locked --manifest-path "$SRC/Cargo.toml"
+          file "$SRC/target/release/dolby-atmos-encoder"
+
+      - name: Assemble relocatable Python, NumPy, SciPy, and encoder
+        shell: bash
+        run: |
+          set -euo pipefail
+          STAGE="$RUNNER_TEMP/stage"
+          mkdir -p "$STAGE/encoder" "$STAGE/pylib"
+          cp "$RUNNER_TEMP/encoder-src/target/release/dolby-atmos-encoder" "$STAGE/encoder/dolby-atmos-encoder"
+          chmod 755 "$STAGE/encoder/dolby-atmos-encoder"
+          ASSET="cpython-${PYTHON_VERSION}+${PYTHON_BUILD_TAG}-${{ matrix.python_arch }}-apple-darwin-install_only_stripped.tar.gz"
+          URL="https://github.com/astral-sh/python-build-standalone/releases/download/${PYTHON_BUILD_TAG}/${ASSET//+/%2B}"
+          curl --fail --location --retry 4 --silent --show-error "$URL" --output "$RUNNER_TEMP/python-runtime.tar.gz"
+          tar -xzf "$RUNNER_TEMP/python-runtime.tar.gz" -C "$STAGE"
+          PY="$STAGE/python/bin/python3"
+          test -x "$PY"
+          "$PY" --version
+          "$PY" -m pip install --disable-pip-version-check --no-cache-dir --only-binary=:all: --target "$STAGE/pylib" numpy==2.5.5 scipy==1.18.1
+          "$STAGE/encoder/dolby-atmos-encoder" --version
+
+      - name: Smoke-test a real stereo-to-5.1 conversion on macOS
+        shell: bash
+        run: |
+          set -euo pipefail
+          command -v ffmpeg || brew install ffmpeg
+          command -v ffprobe
+          STAGE="$RUNNER_TEMP/stage"
+          PY="$STAGE/python/bin/python3"
+          SMOKE="$RUNNER_TEMP/smoke"
+          mkdir -p "$SMOKE"
+          ffmpeg -hide_banner -loglevel error -y \
+            -f lavfi -i "sine=frequency=440:sample_rate=48000:duration=3" \
+            -f lavfi -i "sine=frequency=660:sample_rate=48000:duration=3" \
+            -filter_complex "[0:a][1:a]amerge=inputs=2[a]" -map "[a]" -ar 48000 -ac 2 "$SMOKE/stereo-input.wav"
+          PYTHONPATH="$STAGE/pylib" PYTHONDONTWRITEBYTECODE=1 "$PY" "$GITHUB_WORKSPACE/backend/convert.py" \
+            --input "$SMOKE/stereo-input.wav" --output "$SMOKE/converted.m4a" --format m4a --overwrite \
+            --temp-dir "$SMOKE/temp" --encoder "$STAGE/encoder/dolby-atmos-encoder" \
+            --ffmpeg "$(command -v ffmpeg)" --ffprobe "$(command -v ffprobe)" | tee "$SMOKE/conversion.log"
+          grep -q '"profile": "Dolby Digital Plus + Dolby Atmos"' "$SMOKE/conversion.log"
+          test -s "$SMOKE/converted.m4a"
+          ffprobe -v error -select_streams a:0 -show_entries "stream=codec_name,profile,channels,sample_rate" -of json "$SMOKE/converted.m4a" | tee "$SMOKE/verification.json"
+          grep -q '"codec_name": "eac3"' "$SMOKE/verification.json"
+          grep -q '"channels": 6' "$SMOKE/verification.json"
+          file "$SMOKE/converted.m4a"
+
+      - name: Package the relocatable runtime
+        shell: bash
+        run: |
+          set -euo pipefail
+          STAGE="$RUNNER_TEMP/stage"
+          DIST="$RUNNER_TEMP/dist"
+          NAME="audio-joc-darwin-${{ matrix.arch }}-v${RUNTIME_VERSION}.tar.gz"
+          mkdir -p "$DIST"
+          find "$STAGE" -name "__pycache__" -type d -prune -exec rm -rf {} +
+          tar -czf "$DIST/$NAME" -C "$STAGE" encoder pylib python
+          shasum -a 256 "$DIST/$NAME" | awk '{print $1}' > "$DIST/$NAME.sha256"
+          ls -lh "$DIST"
+          cat "$DIST/$NAME.sha256"
+
+      - name: Upload the macOS runtime archive and checksum
+        uses: actions/upload-artifact@v4
+        with:
+          name: audio-joc-darwin-${{ matrix.arch }}
+          path: ${{ runner.temp }}/dist/*
+          if-no-files-found: error
+          retention-days: 14
