@@ -8,9 +8,17 @@ permissions:
 
 jobs:
   verify:
-    name: Download and run released Apple Silicon runtime
-    runs-on: macos-15
+    name: Download and run released macOS ${{ matrix.arch }} runtime
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            arch: arm64
+          - runner: macos-15-intel
+            arch: x64
     steps:
       - name: Check out the plugin
         uses: actions/checkout@v4
@@ -22,7 +30,20 @@ jobs:
           AJC_OUTPUT_DIR: ${{ runner.temp }}/release-smoke/output
         run: |
           set -euo pipefail
-          command -v ffmpeg || brew install ffmpeg
+          if [[ "$(uname -m)" == "arm64" ]]; then
+            command -v ffmpeg || brew install ffmpeg
+          else
+            # Homebrew no longer provides Intel bottles on this retired runner.
+            # These static upstream macOS x86_64 binaries are for CI only.
+            FF_DIR="$RUNNER_TEMP/ci-static-ffmpeg"
+            mkdir -p "$FF_DIR"
+            curl -fsSL --retry 3 https://evermeet.cx/ffmpeg/ffmpeg-9.1.zip -o "$FF_DIR/ffmpeg.zip"
+            curl -fsSL --retry 3 https://evermeet.cx/ffmpeg/ffprobe-9.1.zip -o "$FF_DIR/ffprobe.zip"
+            unzip -q -o "$FF_DIR/ffmpeg.zip" -d "$FF_DIR"
+            unzip -q -o "$FF_DIR/ffprobe.zip" -d "$FF_DIR"
+            chmod 755 "$FF_DIR/ffmpeg" "$FF_DIR/ffprobe"
+            export PATH="$FF_DIR:$PATH"
+          fi
           command -v ffprobe
           mkdir -p "$(dirname "$AJC_INPUT")" "$AJC_OUTPUT_DIR"
           ffmpeg -hide_banner -loglevel error -y \
