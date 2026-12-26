@@ -960,7 +960,7 @@ export function createAudioJocService(ctx, config = {}) {
       if (route === `${API_BASE}/health`) {
         if (request.method !== "GET") return json({ error: "Method not allowed" }, 405);
         return json({
-          ok: true, version: "1.8.0", api: API_BASE, maxConcurrent: MAX_CONCURRENT, overwriteDefault: true, folderScan: true,
+          ok: true, version: "1.8.1", api: API_BASE, maxConcurrent: MAX_CONCURRENT, overwriteDefault: true, folderScan: true,
           coreBitrateOptions: CORE_BITRATES, generationDefaults: GENERATION_DEFAULTS, maxDurationSeconds: 600,
         });
       }
