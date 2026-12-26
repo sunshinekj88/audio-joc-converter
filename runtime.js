@@ -51,7 +51,7 @@ export function macRuntimeAssetUrl(key, assets = MAC_RUNTIME_ASSETS) {
   return `https://github.com/${MAC_RUNTIME_REPOSITORY}/releases/download/${MAC_RUNTIME_RELEASE_TAG}/${encodeURIComponent(item.archive)}`;
 }
 
-export function macRuntimeDirectory({ platform = "darwin", arch = "arm64", env = process.env, home = os.homedir() } = {}) {
+export function macRuntimeDirectory({ platform = process.platform, arch = process.arch, env = process.env, home = os.homedir() } = {}) {
   if (env.AUDIO_JOC_RUNTIME_DIR) return path.resolve(env.AUDIO_JOC_RUNTIME_DIR);
   const base = platform === "darwin"
     ? path.join(home, "Library", "Caches")
